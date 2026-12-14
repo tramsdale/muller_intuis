@@ -269,6 +269,15 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
         self.api = api
         self.config_coordinator = config_coordinator
 
+    async def async_config_entry_first_refresh(self) -> None:
+        """Handle first data refresh after setup.
+
+        This coordinator is never given a config_entry (see __init__ above),
+        so the base implementation's "only supported for coordinators with a
+        config entry" usage warning would otherwise fire on every refresh.
+        """
+        await self.async_refresh()
+
     async def _async_update_data(self) -> MullerIntuisEnergyData:
         """Fetch historic energy measurement data."""
         # Calculate fresh timestamp range on each call (last 24 hours)

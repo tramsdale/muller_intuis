@@ -244,6 +244,29 @@ class TestMullerIntuisEnergyCoordinator:
         with pytest.raises(ValueError):
             MullerIntuisEnergyCoordinator(hass, mock_api, config_coordinator)
 
+    async def test_first_refresh_does_not_require_a_config_entry(
+        self,
+        hass: HomeAssistant,
+        mock_api: MagicMock,
+        populated_config_coordinator: MullerIntuisConfigCoordinator,
+    ) -> None:
+        """async_config_entry_first_refresh works despite having no config_entry.
+
+        This coordinator is never constructed with a config_entry, so the
+        base DataUpdateCoordinator implementation would otherwise warn
+        ("only supported for coordinators with a config entry") on every
+        call. The override should just delegate to async_refresh instead.
+        """
+        mock_api.get_measure = AsyncMock(return_value={"body": {"home": {"rooms": []}}})
+        coordinator = MullerIntuisEnergyCoordinator(
+            hass, mock_api, populated_config_coordinator
+        )
+        assert coordinator.config_entry is None
+
+        await coordinator.async_config_entry_first_refresh()
+
+        assert coordinator.last_update_success is True
+
     async def test_update_data_builds_room_and_bridge_lists(
         self,
         hass: HomeAssistant,
