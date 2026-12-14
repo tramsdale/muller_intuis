@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
+from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
 from .const import DOMAIN
-from .models import (
-    MullerIntuisData,
-    MullerIntuisDevice,
-    MullerIntuisRoom,
-    MullerIntuisEnergyData,
-)
+from .models import MullerIntuisData, MullerIntuisEnergyData, MullerIntuisRoom
 from .muller_intuisAPI import muller_intuisAPI
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,6 +91,10 @@ class MullerIntuisDataUpdateCoordinator(
         """Fetch status data from homestatus API endpoint."""
         _LOGGER.debug("Starting data update from homestatus API")
         try:
+            if not self.config_coordinator.data:
+                _LOGGER.error("No configuration data available from config coordinator")
+                raise UpdateFailed("No configuration data available")
+
             raw_homestatus = await self.api.get_homestatus(
                 self.config_coordinator.data.home_id
             )
@@ -102,9 +104,11 @@ class MullerIntuisDataUpdateCoordinator(
 
             _LOGGER.debug(
                 "Received homestatus data: %s keys",
-                list(raw_homestatus.keys())
-                if isinstance(raw_homestatus, dict)
-                else "not a dict",
+                (
+                    list(raw_homestatus.keys())
+                    if isinstance(raw_homestatus, dict)
+                    else "not a dict"
+                ),
             )
 
             # Check for error keys in the response
@@ -116,17 +120,14 @@ class MullerIntuisDataUpdateCoordinator(
                 raise UpdateFailed(f"API error: {error_info}")
 
             # Get the base device structure from config coordinator
-            if not self.config_coordinator.data:
-                _LOGGER.error("No configuration data available from config coordinator")
-                raise UpdateFailed("No configuration data available")
-
             config_rooms = self.config_coordinator.data.rooms
             _LOGGER.debug(
                 "Processing status updates for %d configured rooms",
                 len(config_rooms),
             )
 
-            # Parse the homestatus structure once to create room and module status lookups
+            # Parse the homestatus structure once to create room and module
+            # status lookups
             rooms_status_data = {}
             modules_status_data = {}
 
@@ -174,7 +175,8 @@ class MullerIntuisDataUpdateCoordinator(
                 water_heater_mode = None
                 if room.modules:
                     for module_id in room.modules:
-                        # Look for this module in the config devices to check if it's a water heater
+                        # Look for this module in the config devices to check
+                        # if it's a water heater
                         device = self.config_coordinator.data.devices.get(module_id)
                         if device and device.muller_type == "NMW":
                             # This is a water heater module, get its status
@@ -182,15 +184,18 @@ class MullerIntuisDataUpdateCoordinator(
                             if module_status:
                                 contactor_mode = module_status.get("contactor_mode")
                                 _LOGGER.debug(
-                                    "Water heater module %s in room %s: contactor_mode=%s",
+                                    "Water heater module %s in room %s: "
+                                    "contactor_mode=%s",
                                     module_id,
                                     room_id,
                                     contactor_mode,
                                 )
-                                # Use the water heater's contactor_mode as the room's mode for water heater entities
+                                # Use the water heater's contactor_mode as the
+                                # room's mode for water heater entities
                                 water_heater_mode = contactor_mode
 
-                # For rooms with water heaters, use the water heater mode; otherwise use room thermostat mode
+                # For rooms with water heaters, use the water heater mode;
+                # otherwise use room thermostat mode
                 effective_mode = (
                     water_heater_mode
                     if water_heater_mode
@@ -207,7 +212,7 @@ class MullerIntuisDataUpdateCoordinator(
                     # Update these fields from homestatus
                     current_temperature=room_status.get("therm_measured_temperature"),
                     target_temperature=room_status.get("therm_setpoint_temperature"),
-                    mode=effective_mode,  # Use effective mode (water heater or thermostat)
+                    mode=effective_mode,  # effective mode (water heater or thermostat)
                     open_window=room_status.get("open_window"),
                     boost_status=room_status.get("boost_status"),
                     presence=room_status.get("presence"),
@@ -215,7 +220,8 @@ class MullerIntuisDataUpdateCoordinator(
 
                 # Log status values for debugging
                 _LOGGER.debug(
-                    "Room %s status: temp=%.1f°C, target=%.1f°C, effective_mode=%s (water_heater_mode=%s, room_mode=%s)",
+                    "Room %s status: temp=%.1f°C, target=%.1f°C, "
+                    "effective_mode=%s (water_heater_mode=%s, room_mode=%s)",
                     room.room_id,
                     updated_room.current_temperature or 0.0,
                     updated_room.target_temperature or 0.0,
@@ -249,6 +255,9 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
         config_coordinator: MullerIntuisConfigCoordinator,
     ) -> None:
         """Initialize energy coordinator."""
+        if not config_coordinator.data:
+            raise ValueError("Config coordinator data not available")
+
         super().__init__(
             hass,
             _LOGGER,
@@ -271,6 +280,10 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
         end_date = round(end_time.timestamp())
         # Set start_date to 24 hours before end_date
         start_date = round((end_time - timedelta(hours=26)).timestamp())
+
+        if not self.config_coordinator.data:
+            _LOGGER.error("No configuration data available from config coordinator")
+            raise UpdateFailed("No configuration data available")
 
         home_id = self.config_coordinator.data.home_id
         _LOGGER.debug(
@@ -297,9 +310,11 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
 
             _LOGGER.debug(
                 "Received energy measurement data: %s keys",
-                list(raw_measurements.keys())
-                if isinstance(raw_measurements, dict)
-                else "not a dict",
+                (
+                    list(raw_measurements.keys())
+                    if isinstance(raw_measurements, dict)
+                    else "not a dict"
+                ),
             )
 
             # Check for error keys in the response

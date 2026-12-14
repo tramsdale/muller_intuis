@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
 from datetime import datetime
+from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,11 +77,6 @@ class MullerIntuisHome:
     name: str
     rooms: dict[str, MullerIntuisRoom]
 
-    @classmethod
-    def from_api_data(cls, device_id: str, data: dict[str, Any]) -> MullerIntuisHome:
-        """Create device model from API data."""
-        return cls()
-
 
 @dataclass
 class MullerIntuisRoom:
@@ -107,7 +102,7 @@ class MullerIntuisRoom:
     ) -> MullerIntuisRoom:
         """Create device model from API data."""
         return cls(
-            name=data.get("name"),
+            name=data.get("name", ""),
             room_id=room_id,
             home_id=home_id,
             bridge_id=data.get("therm_relay"),
@@ -170,7 +165,8 @@ class MullerIntuisData:
             home_id = home["id"]
 
         _LOGGER.info(
-            "Successfully created MullerIntuisData model with %d devices across %d homes and %d rooms",
+            "Successfully created MullerIntuisData model with %d devices "
+            "across %d homes and %d rooms",
             device_count,
             len(homes),
             len(rooms),
@@ -233,13 +229,13 @@ class MullerIntuisEnergyData:
     """Model for historic energy measurement data."""
 
     measurements: list[MullerIntuisEnergyMeasurement]
-    start_date: str
-    end_date: str
+    start_date: int
+    end_date: int
     home_id: str
 
     @classmethod
     def from_api_response(
-        cls, response: dict[str, Any], start_date: str, end_date: str, home_id: str
+        cls, response: dict[str, Any], start_date: int, end_date: int, home_id: str
     ) -> MullerIntuisEnergyData:
         """Create energy data model from API response."""
         measurements = []
@@ -260,9 +256,6 @@ class MullerIntuisEnergyData:
                     value,
                 )
 
-                # Convert beg_time to human-readable format if it's a timestamp
-                beg_time_readable = format_timestamp_readable(beg_time)
-
                 for idx, energy in enumerate(value):
                     _LOGGER.debug(
                         "Room %s measurement %d: %s Wh",
@@ -270,7 +263,8 @@ class MullerIntuisEnergyData:
                         idx,
                         str(energy),
                     )
-                    # For the time being, we are just going to sum all the energy values for all rooms
+                    # For the time being, we are just going to sum all the
+                    # energy values for all rooms
                     energy_sum = sum(0 if x is None else x for x in energy)
                     _LOGGER.debug(
                         "Room %s energy data: time=%s, total_energy=%f Wh",

@@ -1,58 +1,42 @@
+default_language_version:
+  python: python3.12
+
 repos:
-  - repo: https://github.com/asottile/pyupgrade
-    rev: v2.3.0
-    hooks:
-      - id: pyupgrade
-        args: [--py37-plus]
   - repo: https://github.com/psf/black
-    rev: 19.10b0
+    rev: 24.8.0
     hooks:
       - id: black
-        args:
-          - --safe
-          - --quiet
-        files: ^((homeassistant|script|tests)/.+)?[^/]+\.py$
-  - repo: https://github.com/codespell-project/codespell
-    rev: v1.16.0
-    hooks:
-      - id: codespell
-        args:
-          - --ignore-words-list=hass,alot,datas,dof,dur,farenheit,hist,iff,ines,ist,lightsensor,mut,nd,pres,referer,ser,serie,te,technik,ue,uint,visability,wan,wanna,withing
-          - --skip="./.*,*.csv,*.json"
-          - --quiet-level=2
-        exclude_types: [csv, json]
-  - repo: https://gitlab.com/pycqa/flake8
-    rev: 3.8.1
-    hooks:
-      - id: flake8
-        additional_dependencies:
-          - flake8-docstrings==1.5.0
-          - pydocstyle==5.0.2
-        files: ^(homeassistant|script|tests)/.+\.py$
-  - repo: https://github.com/PyCQA/bandit
-    rev: 1.6.2
-    hooks:
-      - id: bandit
-        args:
-          - --quiet
-          - --format=custom
-          - --configfile=tests/bandit.yaml
-        files: ^(homeassistant|script|tests)/.+\.py$
-  - repo: https://github.com/pre-commit/mirrors-isort
-    rev: v4.3.21
+        language_version: python3.12
+        files: ^(src|tests|custom_components)/.*\.py$
+
+  - repo: https://github.com/pycqa/isort
+    rev: 7.0.0
     hooks:
       - id: isort
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v2.4.0
+        files: ^(src|tests|custom_components)/.*\.py$
+
+  - repo: https://github.com/pycqa/flake8
+    rev: 7.1.1
     hooks:
-      - id: check-executables-have-shebangs
-        stages: [manual]
-      - id: check-json
+      - id: flake8
+        files: ^(src|tests|custom_components)/.*\.py$
+
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v0.770
+    rev: v1.11.2
     hooks:
       - id: mypy
-        args:
-          - --pretty
-          - --show-error-codes
-          - --show-error-context
+        # Run mypy on the whole project (not just filenames passed by pre-commit)
+        pass_filenames: false
+        args: ["--show-error-codes", "--pretty", "custom_components" ]
+        additional_dependencies:
+          - types-requests
+          - types-python-dateutil
+        files: ^(src|tests|custom_components)/.*\.py$
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+        files: \.(ya?ml)$
+      - id: end-of-file-fixer
+      - id: trailing-whitespace

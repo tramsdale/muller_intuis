@@ -39,7 +39,7 @@ async def async_setup_platform(
     hass: HomeAssistant,
     config: dict,
     async_add_entities: AddEntitiesCallback,
-    discovery_info=None,
+    discovery_info: dict | None = None,
 ) -> None:
     """Set up Muller Intuis energy sensors from YAML platform discovery."""
     from .const import DOMAIN
@@ -74,7 +74,8 @@ async def _setup_energy_statistics_handlers(
             config_coordinator = coordinators["config_coordinator"]
             if config_coordinator.data and config_coordinator.data.rooms:
                 _LOGGER.debug(
-                    "Config coordinator data available, creating room energy statistics handlers"
+                    "Config coordinator data available, creating room energy "
+                    "statistics handlers"
                 )
 
                 # Create statistics handlers for each room
@@ -97,7 +98,8 @@ async def _setup_energy_statistics_handlers(
                             )
 
                     # Determine if this room is a hot water room or heating room
-                    # Check if room has water heater modules or is a utility/bathroom room
+                    # Check if room has water heater modules or is a
+                    # utility/bathroom room
                     has_water_heater_modules = any(
                         config_coordinator.data.devices.get(
                             module_id, type("Device", (), {"muller_type": None})()
@@ -240,7 +242,7 @@ class MullerIntuisEnergyStatisticsHandler:
     async def _download_existing_statistics(
         self, start_time: datetime, end_time: datetime
     ) -> dict[str, list]:
-        """Download existing energy statistics from Home Assistant for the last 12 values.
+        """Download existing energy statistics from HA for the last 12 values.
 
         Args:
             start_time: Start time for statistics query
@@ -317,7 +319,7 @@ class MullerIntuisEnergyStatisticsHandler:
             )
 
     def _backfill_energy_statistics(self) -> None:
-        """Backfill historic energy data into Home Assistant statistics with cumulative handling."""
+        """Backfill historic energy data into HA statistics with cumulative handling."""
         if not self.coordinator.data or not self.coordinator.data.measurements:
             _LOGGER.debug("No energy data available for statistics backfill")
             return
@@ -342,11 +344,14 @@ class MullerIntuisEnergyStatisticsHandler:
 
         if not room_measurements:
             _LOGGER.debug(
-                "No measurements found for room %s (%s)", self.room_id, self.energy_type
+                "No measurements found for room %s (%s)",
+                self.room_id,
+                self.energy_type,
             )
             return
 
-        # Calculate time range for downloading existing statistics (last 12 hours + buffer)
+        # Calculate time range for downloading existing statistics
+        # (last 12 hours + buffer)
         start_time = datetime.fromtimestamp(room_measurements[0].timestamp)
         end_time = datetime.fromtimestamp(room_measurements[-1].timestamp)
 
@@ -370,64 +375,6 @@ class MullerIntuisEnergyStatisticsHandler:
                 room_measurements, extended_start, extended_end
             )
         )
-
-    async def _download_existing_statistics(
-        self, start_time: datetime, end_time: datetime
-    ) -> dict[str, list]:
-        """Download existing energy statistics from Home Assistant for the last 12 values.
-
-        Args:
-            start_time: Start time for statistics query
-            end_time: End time for statistics query
-
-        Returns:
-            Dictionary with 'mean' and 'sum' statistics from HA database
-
-        """
-        statistic_id = f"muller_intuis:{self.unique_id}"
-
-        _LOGGER.debug(
-            "Downloading existing statistics for %s from %s to %s",
-            statistic_id,
-            start_time,
-            end_time,
-        )
-
-        try:
-            # Download statistics from Home Assistant database
-            instance = get_instance(self.hass)
-            existing_stats = await instance.async_add_executor_job(
-                statistics_during_period,
-                self.hass,
-                start_time,
-                end_time,
-                {statistic_id},  # Set of statistic IDs
-                "hour",  # Period
-                None,  # Units (use default)
-                {"mean", "sum"},  # Types we want both mean and sum
-            )
-
-            if statistic_id in existing_stats:
-                stats_data = existing_stats[statistic_id]
-                _LOGGER.debug(
-                    "Found %d existing statistics for %s",
-                    len(stats_data),
-                    statistic_id,
-                )
-                return {
-                    "mean": [s for s in stats_data if "mean" in s],
-                    "sum": [s for s in stats_data if "sum" in s],
-                }
-
-        except (OSError, ValueError) as err:
-            _LOGGER.warning(
-                "Failed to download existing statistics for %s: %s",
-                statistic_id,
-                err,
-            )
-
-        _LOGGER.debug("No existing statistics found for %s", statistic_id)
-        return {"mean": [], "sum": []}
 
     async def _process_energy_with_comparison(
         self,
@@ -459,7 +406,7 @@ class MullerIntuisEnergyStatisticsHandler:
             # Convert first measurement time to datetime for comparison
             first_measurement_time = datetime.fromtimestamp(measurements[0].timestamp)
             first_measurement_time = dt_util.as_local(first_measurement_time)
-            
+
             # Find the most recent sum statistic that's before our first measurement
             # This ensures we start from the correct cumulative baseline
             valid_stats = []
@@ -469,11 +416,11 @@ class MullerIntuisEnergyStatisticsHandler:
                 if isinstance(stat_time, (int, float)):
                     stat_time = datetime.fromtimestamp(stat_time)
                 stat_time = dt_util.as_local(stat_time)
-                
+
                 # Only consider statistics that are before our first new measurement
                 if stat_time < first_measurement_time:
                     valid_stats.append((stat_time, stat.get("sum", 0.0)))
-            
+
             if valid_stats:
                 # Get the most recent valid statistic
                 latest_sum_time, latest_sum_value = max(valid_stats, key=lambda x: x[0])
@@ -485,7 +432,8 @@ class MullerIntuisEnergyStatisticsHandler:
                 )
             else:
                 _LOGGER.debug(
-                    "No existing sum statistics found before first measurement at %s, starting from 0",
+                    "No existing sum statistics found before first "
+                    "measurement at %s, starting from 0",
                     first_measurement_time,
                 )
 
@@ -501,7 +449,8 @@ class MullerIntuisEnergyStatisticsHandler:
                 # API provides hourly consumption directly (not cumulative)
                 hourly_consumption = measurement.energy_wh
 
-                # Sanity check: reject impossibly high hourly consumption (>50kWh per hour)
+                # Sanity check: reject impossibly high hourly consumption
+                # (>50kWh per hour)
                 if hourly_consumption > 50000:
                     _LOGGER.warning(
                         "Rejecting unrealistic hourly consumption: %f Wh at %s",
@@ -536,7 +485,8 @@ class MullerIntuisEnergyStatisticsHandler:
                 )
 
                 _LOGGER.debug(
-                    "Processed measurement: timestamp=%s, hourly=%f Wh, cumulative_sum=%f Wh",
+                    "Processed measurement: timestamp=%s, hourly=%f Wh, "
+                    "cumulative_sum=%f Wh",
                     timestamp,
                     hourly_consumption,
                     cumulative_sum,

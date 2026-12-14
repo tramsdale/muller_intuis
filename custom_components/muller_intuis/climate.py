@@ -70,7 +70,7 @@ async def async_setup_entry(
     async_add_entities(entities)
 
     # Set up listener for dynamic entity creation
-    async def _async_add_new_entities():
+    async def _async_add_new_entities() -> None:
         """Add new entities when new rooms are discovered."""
         if not config_coordinator.data:
             return
@@ -236,7 +236,8 @@ class MullerIntuisClimate(
             updated_room = self.coordinator.data.get(self.room.room_id)
             if updated_room:
                 _LOGGER.debug(
-                    "Updating climate entity for room %s with fresh data: temp=%.1f°C, target=%.1f°C, mode=%s",
+                    "Updating climate entity for room %s with fresh data: "
+                    "temp=%.1f°C, target=%.1f°C, mode=%s",
                     self.room.room_id,
                     updated_room.current_temperature or 0.0,
                     updated_room.target_temperature or 0.0,

@@ -53,7 +53,7 @@ class muller_intuisAPI:
         self._access_token = None
         self._token_timestamp = 0
         self._homestatus_cached_data: dict[str, Any] = {}
-        self._homestatus_cache_timestamp = 0
+        self._homestatus_cache_timestamp: float = 0
 
     async def authenticate(self) -> None:
         """Authenticate with the API and get access token."""
@@ -353,7 +353,7 @@ class muller_intuisAPI:
             "Content-Type": "application/json",
         }
 
-        data = {
+        data: dict[str, Any] = {
             "date_begin": int(start_date),
             "date_end": int(end_date),
             "scale": "1hour",
@@ -386,9 +386,11 @@ class muller_intuisAPI:
                 response_data = await resp.json()
                 _LOGGER.debug(
                     "Received measurement data: %s keys and full response %s",
-                    list(response_data.keys())
-                    if isinstance(response_data, dict)
-                    else "not a dict",
+                    (
+                        list(response_data.keys())
+                        if isinstance(response_data, dict)
+                        else "not a dict"
+                    ),
                     response_data,
                 )
                 return response_data

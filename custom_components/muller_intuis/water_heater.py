@@ -91,7 +91,8 @@ async def async_setup_entry(
                 if muller_type in ["NWH", "NMW", "WH", "WATER_HEATER"]:
                     water_heater_modules.append(module_id)
                     _LOGGER.info(
-                        "Found water heater module_id=%s with muller_type=%s in room %s",
+                        "Found water heater module_id=%s with muller_type=%s "
+                        "in room %s",
                         module_id,
                         muller_type,
                         room.name,
@@ -157,14 +158,16 @@ async def async_setup_platform(
                 )
                 muller_type = device.muller_type
                 _LOGGER.debug(
-                    "YAML setup - Checking module_id=%s for water heater: muller_type=%s",
+                    "YAML setup - Checking module_id=%s for water heater: "
+                    "muller_type=%s",
                     module_id,
                     muller_type,
                 )
                 if muller_type in ["NWH", "NMW", "WH", "WATER_HEATER"]:
                     water_heater_modules.append(module_id)
                     _LOGGER.info(
-                        "YAML setup - Found water heater module_id=%s with muller_type=%s in room %s",
+                        "YAML setup - Found water heater module_id=%s with "
+                        "muller_type=%s in room %s",
                         module_id,
                         muller_type,
                         room.name,
@@ -223,7 +226,7 @@ class MullerIntuisWaterHeater(
         # Find the water heater module ID and bridge ID for this room
         self.water_heater_module_id = None
         self.water_heater_bridge_id = None
-        if room and room.modules:
+        if room and room.modules and config_coordinator.data:
             for module_id in room.modules:
                 device = config_coordinator.data.devices.get(module_id)
                 if device and device.muller_type == "NMW":
@@ -322,7 +325,8 @@ class MullerIntuisWaterHeater(
         elif not self.room:
             # Handle home-wide water heater entity case
             _LOGGER.debug("Home water heater entity - aggregating room data")
-            # For a home-wide water heater, we might use data from a specific room that has the main water heater
+            # For a home-wide water heater, we might use data from a
+            # specific room that has the main water heater
             self._operation_mode = self.MODE_OFF
 
             if self.coordinator.data:
@@ -358,7 +362,8 @@ class MullerIntuisWaterHeater(
             ):
                 # Set mode for the specific water heater module
                 _LOGGER.debug(
-                    "Setting water heater operation mode %s for module %s (bridge %s) in room %s (%s)",
+                    "Setting water heater operation mode %s for module %s "
+                    "(bridge %s) in room %s (%s)",
                     mode_str,
                     self.water_heater_module_id,
                     self.water_heater_bridge_id,
@@ -389,7 +394,8 @@ class MullerIntuisWaterHeater(
                             # Find the home_id for this device
                             home_id = self.config_coordinator.data.home_id
                             _LOGGER.debug(
-                                "Setting mode %s for water heater module %s (bridge %s)",
+                                "Setting mode %s for water heater module %s "
+                                "(bridge %s)",
                                 mode_str,
                                 device_id,
                                 device.bridge_id,
@@ -401,18 +407,21 @@ class MullerIntuisWaterHeater(
                 if self.room:
                     if not self.water_heater_module_id:
                         _LOGGER.warning(
-                            "Cannot set water heater mode: room %s has no water heater module",
+                            "Cannot set water heater mode: room %s has no "
+                            "water heater module",
                             self.room.room_id,
                         )
                     elif not self.water_heater_bridge_id:
                         _LOGGER.warning(
-                            "Cannot set water heater mode: module %s in room %s has no bridge ID",
+                            "Cannot set water heater mode: module %s in "
+                            "room %s has no bridge ID",
                             self.water_heater_module_id,
                             self.room.room_id,
                         )
                 else:
                     _LOGGER.warning(
-                        "Cannot set water heater mode: no room or home configuration available"
+                        "Cannot set water heater mode: no room or home "
+                        "configuration available"
                     )
                 return
 

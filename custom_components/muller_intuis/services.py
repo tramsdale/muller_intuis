@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder import Recorder, get_instance
 from homeassistant.core import HomeAssistant, ServiceCall
 
 _LOGGER = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ async def async_clear_statistics(hass: HomeAssistant, call: ServiceCall) -> None
         raise
 
 
-def _delete_muller_intuis_statistics(instance) -> None:
+def _delete_muller_intuis_statistics(instance: Recorder) -> None:
     """Delete Muller Intuis statistics from database."""
     with instance.get_session() as session:
         # Delete statistics data
