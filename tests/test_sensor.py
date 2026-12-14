@@ -40,6 +40,7 @@ async def test_upload_dual_statistics_sets_mean_type_when_available(
     assert metadata["has_mean"] is True
     assert metadata["has_sum"] is True
     assert metadata["mean_type"] == fake_mean_type.ARITHMETIC
+    assert metadata["unit_class"] == "energy"
 
 
 async def test_upload_dual_statistics_omits_mean_type_on_old_core(
@@ -55,6 +56,7 @@ async def test_upload_dual_statistics_omits_mean_type_on_old_core(
     _, metadata, _ = mock_upload.call_args[0]
     assert metadata["has_mean"] is True
     assert "mean_type" not in metadata
+    assert metadata["unit_class"] == "energy"
 
 
 async def test_backfill_energy_sets_mean_type_none_when_available(
@@ -71,3 +73,4 @@ async def test_backfill_energy_sets_mean_type_none_when_available(
     _, metadata, _ = mock_upload.call_args[0]
     assert metadata["has_mean"] is False
     assert metadata["mean_type"] == fake_mean_type.NONE
+    assert metadata["unit_class"] == "energy"

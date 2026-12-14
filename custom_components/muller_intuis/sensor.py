@@ -16,6 +16,7 @@ from homeassistant.const import UnitOfEnergy
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import EnergyConverter
 
 from .coordinator import MullerIntuisEnergyCoordinator
 
@@ -592,6 +593,7 @@ class MullerIntuisEnergyStatisticsHandler:
             "has_mean": True,
             "has_sum": True,
             "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
+            "unit_class": EnergyConverter.UNIT_CLASS,
             "statistic_id": statistic_id,
             "name": self.name,
             "source": "muller_intuis",
@@ -621,6 +623,7 @@ async def backfill_energy(
         "has_mean": False,
         "has_sum": True,
         "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
+        "unit_class": EnergyConverter.UNIT_CLASS,
         "statistic_id": f"sensor.{name.lower().replace(' ', '_')}",
     }
     if StatisticMeanType is not None:
