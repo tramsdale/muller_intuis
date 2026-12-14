@@ -1,11 +1,13 @@
 """Tests for Muller Intuis sensor statistics metadata."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from custom_components.muller_intuis import sensor as sensor_module
+from custom_components.muller_intuis.models import MullerIntuisEnergyMeasurement
 from custom_components.muller_intuis.sensor import (
     MullerIntuisEnergyStatisticsHandler,
     backfill_energy,
@@ -25,25 +27,29 @@ def handler(hass: HomeAssistant) -> MullerIntuisEnergyStatisticsHandler:
     )
 
 
-async def test_upload_dual_statistics_sets_mean_type_when_available(
+async def test_upload_sum_statistics_sets_mean_type_none_when_available(
     handler: MullerIntuisEnergyStatisticsHandler,
 ) -> None:
-    """When StatisticMeanType is importable, metadata includes mean_type."""
+    """When StatisticMeanType is importable, metadata declares mean_type=NONE.
+
+    This is a cumulative meter, not an average-able value, so has_mean must
+    be False and mean_type (when available) must be NONE - not ARITHMETIC.
+    """
     fake_mean_type = MagicMock()
     with (
         patch.object(sensor_module, "StatisticMeanType", fake_mean_type),
         patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
     ):
-        await handler._upload_dual_statistics([{"start": None, "mean": 1, "sum": 1}])
+        await handler._upload_sum_statistics([{"start": None, "sum": 1}])
 
     _, metadata, _ = mock_upload.call_args[0]
-    assert metadata["has_mean"] is True
+    assert metadata["has_mean"] is False
     assert metadata["has_sum"] is True
-    assert metadata["mean_type"] == fake_mean_type.ARITHMETIC
+    assert metadata["mean_type"] == fake_mean_type.NONE
     assert metadata["unit_class"] == "energy"
 
 
-async def test_upload_dual_statistics_omits_mean_type_on_old_core(
+async def test_upload_sum_statistics_omits_mean_type_on_old_core(
     handler: MullerIntuisEnergyStatisticsHandler,
 ) -> None:
     """On older cores without StatisticMeanType, has_mean/has_sum alone are sent."""
@@ -51,10 +57,10 @@ async def test_upload_dual_statistics_omits_mean_type_on_old_core(
         patch.object(sensor_module, "StatisticMeanType", None),
         patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
     ):
-        await handler._upload_dual_statistics([{"start": None, "mean": 1, "sum": 1}])
+        await handler._upload_sum_statistics([{"start": None, "sum": 1}])
 
     _, metadata, _ = mock_upload.call_args[0]
-    assert metadata["has_mean"] is True
+    assert metadata["has_mean"] is False
     assert "mean_type" not in metadata
     assert metadata["unit_class"] == "energy"
 
@@ -74,3 +80,76 @@ async def test_backfill_energy_sets_mean_type_none_when_available(
     assert metadata["has_mean"] is False
     assert metadata["mean_type"] == fake_mean_type.NONE
     assert metadata["unit_class"] == "energy"
+
+
+def _fake_recorder_instance(last_sum_rows: list, during_period_rows: dict) -> MagicMock:
+    """Build a fake recorder instance dispatching based on the called function."""
+
+    async def fake_executor_job(func, *args):
+        if func is sensor_module.get_last_statistics:
+            return {args[2]: last_sum_rows} if last_sum_rows else {}
+        if func is sensor_module.statistics_during_period:
+            return during_period_rows
+        raise AssertionError(f"unexpected executor job: {func}")
+
+    instance = MagicMock()
+    instance.async_add_executor_job = AsyncMock(side_effect=fake_executor_job)
+    return instance
+
+
+async def test_cumulative_sum_continues_from_last_stored_value(
+    handler: MullerIntuisEnergyStatisticsHandler,
+) -> None:
+    """The running sum must continue from the last stored value, not restart at 0.
+
+    Regression test: after a long outage, the bounded lookback window used
+    for change detection may not contain any prior statistics, even though
+    HA has a last-ever stored value much further back. Restarting at 0 in
+    that case produced a large negative step on the energy dashboard.
+    """
+    fake_instance = _fake_recorder_instance(
+        last_sum_rows=[{"sum": 500000.0}],
+        during_period_rows={},  # Nothing in the narrow lookback window
+    )
+    measurements = [
+        MullerIntuisEnergyMeasurement(
+            timestamp=1000, energy_wh=100.0, room_id="room-1"
+        ),
+        MullerIntuisEnergyMeasurement(
+            timestamp=4600, energy_wh=200.0, room_id="room-1"
+        ),
+    ]
+
+    with (
+        patch.object(sensor_module, "get_instance", return_value=fake_instance),
+        patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
+    ):
+        await handler._process_energy_with_comparison(
+            measurements, dt_util.utcnow(), dt_util.utcnow()
+        )
+
+    _, _, statistics = mock_upload.call_args[0]
+    assert [s["sum"] for s in statistics] == [500100.0, 500300.0]
+
+
+async def test_cumulative_sum_starts_at_zero_with_no_prior_history(
+    handler: MullerIntuisEnergyStatisticsHandler,
+) -> None:
+    """With no prior statistics at all, the running sum starts at 0 as before."""
+    fake_instance = _fake_recorder_instance(last_sum_rows=[], during_period_rows={})
+    measurements = [
+        MullerIntuisEnergyMeasurement(
+            timestamp=1000, energy_wh=100.0, room_id="room-1"
+        ),
+    ]
+
+    with (
+        patch.object(sensor_module, "get_instance", return_value=fake_instance),
+        patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
+    ):
+        await handler._process_energy_with_comparison(
+            measurements, dt_util.utcnow(), dt_util.utcnow()
+        )
+
+    _, _, statistics = mock_upload.call_args[0]
+    assert [s["sum"] for s in statistics] == [100.0]

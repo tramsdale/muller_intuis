@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import (
     async_add_external_statistics,
+    get_last_statistics,
     statistics_during_period,
 )
 from homeassistant.config_entries import ConfigEntry
@@ -253,14 +254,14 @@ class MullerIntuisEnergyStatisticsHandler:
     async def _download_existing_statistics(
         self, start_time: datetime, end_time: datetime
     ) -> dict[str, list]:
-        """Download existing energy statistics from HA for the last 12 values.
+        """Download existing sum statistics for a time range, for change detection.
 
         Args:
             start_time: Start time for statistics query
             end_time: End time for statistics query
 
         Returns:
-            Dictionary with 'mean' and 'sum' statistics from HA database
+            Dictionary with 'sum' statistics from HA database
 
         """
         statistic_id = f"muller_intuis:{self.unique_id}"
@@ -283,7 +284,7 @@ class MullerIntuisEnergyStatisticsHandler:
                 {statistic_id},  # Set of statistic IDs
                 "hour",  # Period
                 None,  # Units (use default)
-                {"mean", "sum"},  # Types we want both mean and sum
+                {"sum"},  # This is a cumulative meter; there is no mean
             )
 
             if statistic_id in existing_stats:
@@ -293,10 +294,7 @@ class MullerIntuisEnergyStatisticsHandler:
                     len(stats_data),
                     statistic_id,
                 )
-                return {
-                    "mean": [s for s in stats_data if "mean" in s],
-                    "sum": [s for s in stats_data if "sum" in s],
-                }
+                return {"sum": [s for s in stats_data if "sum" in s]}
 
         except (OSError, ValueError) as err:
             _LOGGER.warning(
@@ -306,7 +304,41 @@ class MullerIntuisEnergyStatisticsHandler:
             )
 
         _LOGGER.debug("No existing statistics found for %s", statistic_id)
-        return {"mean": [], "sum": []}
+        return {"sum": []}
+
+    async def _get_last_cumulative_sum(self) -> float:
+        """Get the last stored cumulative sum for this statistic, if any.
+
+        Unlike _download_existing_statistics, this isn't bounded to a
+        lookback window, so it finds the correct baseline to continue from
+        even after a long gap (e.g. an outage) - otherwise the cumulative
+        sum would restart at 0 and show as a large negative step on the
+        energy dashboard.
+        """
+        statistic_id = f"muller_intuis:{self.unique_id}"
+
+        try:
+            instance = get_instance(self.hass)
+            last_stats = await instance.async_add_executor_job(
+                get_last_statistics,
+                self.hass,
+                1,
+                statistic_id,
+                False,  # Don't convert units; keep the stored Wh value
+                {"sum"},
+            )
+        except (OSError, ValueError) as err:
+            _LOGGER.warning(
+                "Failed to download last cumulative sum for %s: %s",
+                statistic_id,
+                err,
+            )
+            return 0.0
+
+        rows = last_stats.get(statistic_id)
+        if not rows:
+            return 0.0
+        return rows[0].get("sum") or 0.0
 
     @callback
     def handle_coordinator_update(self) -> None:
@@ -400,55 +432,24 @@ class MullerIntuisEnergyStatisticsHandler:
 
         # Ensure existing_stats is not None
         if existing_stats is None:
-            existing_stats = {"mean": [], "sum": []}
+            existing_stats = {"sum": []}
 
-        _LOGGER.debug(
-            "Downloaded %d existing mean stats and %d sum stats",
-            len(existing_stats["mean"]),
-            len(existing_stats["sum"]),
-        )
+        _LOGGER.debug("Downloaded %d existing sum stats", len(existing_stats["sum"]))
 
-        # Calculate cumulative sums from the per-hour API data
-        cumulative_sum = 0.0
+        # Start from the last stored cumulative value - not bounded by the
+        # lookback window above, so this keeps the running sum continuous
+        # across gaps (e.g. an outage) instead of restarting at 0, which
+        # would otherwise show as a large negative step on the energy
+        # dashboard.
+        cumulative_sum = await self._get_last_cumulative_sum()
         api_statistics = []
+        if cumulative_sum:
+            _LOGGER.debug(
+                "Starting cumulative sum from last stored value: %f Wh",
+                cumulative_sum,
+            )
 
-        # If we have existing sum statistics, start from the last known value
-        if existing_stats["sum"]:
-            # Convert first measurement time to datetime for comparison
-            first_measurement_time = datetime.fromtimestamp(measurements[0].timestamp)
-            first_measurement_time = dt_util.as_local(first_measurement_time)
-
-            # Find the most recent sum statistic that's before our first measurement
-            # This ensures we start from the correct cumulative baseline
-            valid_stats = []
-            for stat in existing_stats["sum"]:
-                stat_time = stat["start"]
-                # Ensure stat_time is a datetime object
-                if isinstance(stat_time, (int, float)):
-                    stat_time = datetime.fromtimestamp(stat_time)
-                stat_time = dt_util.as_local(stat_time)
-
-                # Only consider statistics that are before our first new measurement
-                if stat_time < first_measurement_time:
-                    valid_stats.append((stat_time, stat.get("sum", 0.0)))
-
-            if valid_stats:
-                # Get the most recent valid statistic
-                latest_sum_time, latest_sum_value = max(valid_stats, key=lambda x: x[0])
-                cumulative_sum = latest_sum_value
-                _LOGGER.debug(
-                    "Starting cumulative sum from existing value: %f Wh at %s",
-                    cumulative_sum,
-                    latest_sum_time,
-                )
-            else:
-                _LOGGER.debug(
-                    "No existing sum statistics found before first "
-                    "measurement at %s, starting from 0",
-                    first_measurement_time,
-                )
-
-        # Process each measurement to create both mean and cumulative sum statistics
+        # Process each measurement to create cumulative sum statistics.
         # Since API provides hourly differences, no need to detect counter resets
 
         for measurement in measurements:
@@ -490,7 +491,6 @@ class MullerIntuisEnergyStatisticsHandler:
                 api_statistics.append(
                     {
                         "start": timestamp,
-                        "mean": hourly_consumption,  # Per-hour consumption from API
                         "sum": cumulative_sum,  # Cumulative consumption
                     }
                 )
@@ -521,9 +521,9 @@ class MullerIntuisEnergyStatisticsHandler:
                 "Detected changes in overlapping statistics, updating all statistics"
             )
 
-        # Upload both mean and sum statistics to Home Assistant
+        # Upload the cumulative sum statistics to Home Assistant
         if api_statistics:
-            await self._upload_dual_statistics(api_statistics)
+            await self._upload_sum_statistics(api_statistics)
 
     def _compare_overlapping_statistics(
         self, existing_stats: dict, api_statistics: list
@@ -541,26 +541,10 @@ class MullerIntuisEnergyStatisticsHandler:
         changes_found = False
 
         # Create lookup for existing statistics by timestamp
-        existing_mean_lookup = {stat["start"]: stat for stat in existing_stats["mean"]}
         existing_sum_lookup = {stat["start"]: stat for stat in existing_stats["sum"]}
 
         for api_stat in api_statistics:
             timestamp = api_stat["start"]
-
-            # Check mean values
-            if timestamp in existing_mean_lookup:
-                existing_mean = existing_mean_lookup[timestamp].get("mean", 0.0)
-                api_mean = api_stat["mean"]
-
-                # Allow small floating point differences (1 Wh tolerance)
-                if abs(existing_mean - api_mean) > 1.0:
-                    _LOGGER.warning(
-                        "Mean value change detected at %s: existing=%f, api=%f",
-                        timestamp,
-                        existing_mean,
-                        api_mean,
-                    )
-                    changes_found = True
 
             # Check sum values
             if timestamp in existing_sum_lookup:
@@ -579,18 +563,21 @@ class MullerIntuisEnergyStatisticsHandler:
 
         return changes_found
 
-    async def _upload_dual_statistics(self, statistics: list) -> None:
-        """Upload both mean and sum statistics to Home Assistant.
+    async def _upload_sum_statistics(self, statistics: list) -> None:
+        """Upload cumulative sum statistics to Home Assistant.
 
         Args:
-            statistics: List of statistics with both mean and sum values
+            statistics: List of statistics with cumulative sum values
 
         """
         statistic_id = f"muller_intuis:{self.unique_id}"
 
-        # Prepare metadata for external statistics (with both mean and sum)
+        # Prepare metadata for external statistics. This is a cumulative
+        # meter, not an average-able value, so has_mean/mean_type must say
+        # so - otherwise the Statistics view shows a meaningless "mean"
+        # column that's just the hourly Wh value again.
         metadata: dict[str, Any] = {
-            "has_mean": True,
+            "has_mean": False,
             "has_sum": True,
             "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
             "unit_class": EnergyConverter.UNIT_CLASS,
@@ -599,17 +586,16 @@ class MullerIntuisEnergyStatisticsHandler:
             "source": "muller_intuis",
         }
         if StatisticMeanType is not None:
-            metadata["mean_type"] = StatisticMeanType.ARITHMETIC
+            metadata["mean_type"] = StatisticMeanType.NONE
 
-        _LOGGER.debug("Dual statistics metadata: %s", metadata)
+        _LOGGER.debug("Sum statistics metadata: %s", metadata)
 
         _LOGGER.info(
-            "Adding external statistics for %s with %d data points (mean and sum)",
+            "Adding external statistics for %s with %d data points (sum)",
             self.unique_id,
             len(statistics),
         )
 
-        # Upload statistics with both mean and sum
         async_add_external_statistics(self.hass, metadata, statistics)
 
 
