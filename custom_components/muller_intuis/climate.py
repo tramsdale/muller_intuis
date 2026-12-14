@@ -154,7 +154,7 @@ class MullerIntuisClimate(
 ):
     """Muller Intuis climate entity."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.TURN_ON
@@ -190,22 +190,25 @@ class MullerIntuisClimate(
             self._attr_name = "Muller Intuis Climate"
             self._attr_unique_id = "muller_intuis_climate_default"
 
-        # Set device info for proper device registry integration
-        room_id_for_info = self.room.room_id if self.room else "default"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, room_id_for_info)},
-            "name": self._attr_name,
-            "manufacturer": "Muller Intuis",
-            "model": "Room Climate Controller",
-        }
+        # Device attachment requires a config entry (HA only allows entities
+        # with both a unique_id and a config entry to attach a device; the
+        # YAML setup path has no config entry, so skip it there).
+        if config_coordinator.entry is not None:
+            room_id_for_info = self.room.room_id if self.room else "default"
+            self._attr_device_info = {
+                "identifiers": {(DOMAIN, room_id_for_info)},
+                "name": self._attr_name,
+                "manufacturer": "Muller Intuis",
+                "model": "Room Climate Controller",
+            }
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         return self._current_temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the temperature we try to reach."""
         return self._target_temperature
 

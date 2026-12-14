@@ -203,7 +203,7 @@ class MullerIntuisWaterHeater(
     """Muller Intuis water heater entity."""
 
     _attr_supported_features = WaterHeaterEntityFeature.OPERATION_MODE
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS  # Required by base class
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS  # Required by base class
 
     # Water heater supports three modes: Off, Auto and Force-on
     MODE_OFF = "Off"
@@ -255,14 +255,17 @@ class MullerIntuisWaterHeater(
             self._attr_name = "Muller Intuis Water Heater"
             self._attr_unique_id = "muller_intuis_water_heater_home"
 
-        # Set device info for proper device registry integration
-        room_id_for_info = self.room.room_id if self.room else "home"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, f"water_heater_{room_id_for_info}")},
-            "name": self._attr_name,
-            "manufacturer": "Muller Intuis",
-            "model": "Water Heater Controller",
-        }
+        # Device attachment requires a config entry (HA only allows entities
+        # with both a unique_id and a config entry to attach a device; the
+        # YAML setup path has no config entry, so skip it there).
+        if config_coordinator.entry is not None:
+            room_id_for_info = self.room.room_id if self.room else "home"
+            self._attr_device_info = {
+                "identifiers": {(DOMAIN, f"water_heater_{room_id_for_info}")},
+                "name": self._attr_name,
+                "manufacturer": "Muller Intuis",
+                "model": "Water Heater Controller",
+            }
 
     @property
     def current_operation(self) -> str:
@@ -275,12 +278,12 @@ class MullerIntuisWaterHeater(
         return self.coordinator.last_update_success
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature - disabled for this water heater."""
         return None
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature - disabled for this water heater."""
         return None
 

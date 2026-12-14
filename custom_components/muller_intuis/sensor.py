@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from typing import Any
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import (
@@ -17,6 +18,15 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .coordinator import MullerIntuisEnergyCoordinator
+
+try:
+    # Added in HA 2026.11; has_mean/has_sum are deprecated in favour of
+    # mean_type and will stop being accepted in HA 2026.11+ ("Statistics
+    # metadata must specify mean_type"). Fall back to has_mean/has_sum only
+    # on older cores that don't have this yet.
+    from homeassistant.components.recorder.models import StatisticMeanType
+except ImportError:
+    StatisticMeanType = None  # type: ignore[assignment,misc]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -578,7 +588,7 @@ class MullerIntuisEnergyStatisticsHandler:
         statistic_id = f"muller_intuis:{self.unique_id}"
 
         # Prepare metadata for external statistics (with both mean and sum)
-        metadata = {
+        metadata: dict[str, Any] = {
             "has_mean": True,
             "has_sum": True,
             "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
@@ -586,6 +596,8 @@ class MullerIntuisEnergyStatisticsHandler:
             "name": self.name,
             "source": "muller_intuis",
         }
+        if StatisticMeanType is not None:
+            metadata["mean_type"] = StatisticMeanType.ARITHMETIC
 
         _LOGGER.debug("Dual statistics metadata: %s", metadata)
 
@@ -605,12 +617,14 @@ async def backfill_energy(
     """Legacy utility function for backfilling energy data."""
     timestamp = dt_util.utcnow() - timedelta(hours=hours_ago)
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "has_mean": False,
         "has_sum": True,
         "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
         "statistic_id": f"sensor.{name.lower().replace(' ', '_')}",
     }
+    if StatisticMeanType is not None:
+        metadata["mean_type"] = StatisticMeanType.NONE
 
     statistics = [
         {
