@@ -7,9 +7,10 @@ A comprehensive Home Assistant integration for Muller Intuis heating systems, pr
 ### 🌡️ Climate Control
 - **Room-based climate entities** with individual temperature control
 - **Multiple HVAC modes**: Heat, Auto, Off
-- **Frost Protection (ECO preset)** - Set rooms to frost protection mode (7°C minimum)
+- **Frost Protection (AWAY preset)** - Non-expiring frost-guard mode ("hg"), ideal for long-term-away automations
 - **Real-time temperature monitoring** - Current and target temperatures
 - **Automatic mode detection** - Manual, scheduled, and frost protection modes
+- **Non-expiring manual overrides** - Manual setpoints are sent with a far-future end time, so they persist until explicitly changed instead of silently reverting to the Home schedule after ~48 hours
 
 ### 🚿 Water Heater Control
 - **Dedicated water heater entities** for hot water management
@@ -20,10 +21,9 @@ A comprehensive Home Assistant integration for Muller Intuis heating systems, pr
 
 ### ⚡ Energy Monitoring
 - **Room-based energy statistics** for both heating and hot water
-- **Cumulative energy tracking** with proper counter reset handling
+- **Cumulative sum statistics** that continue from the last stored value across gaps/outages, rather than resetting to 0
 - **Home Assistant Energy Dashboard integration**
 - **Historical data backfilling** - Automatic statistics synchronization
-- **Dual statistics support** - Both hourly consumption and cumulative totals
 
 ### 🏠 System Features
 - **Automatic device discovery** - Detects rooms, modules, and device types
@@ -34,33 +34,23 @@ A comprehensive Home Assistant integration for Muller Intuis heating systems, pr
 
 ## Installation
 
-### HACS (Recommended)
-1. Open HACS in Home Assistant
-2. Go to "Integrations"
-3. Click the "+" button
-4. Search for "Muller Intuis"
-5. Install the integration
-6. Restart Home Assistant
+> **Note**: This integration does not yet have a config flow, so it can only
+> be set up via YAML (see below) — there's no "Add Integration" UI step.
+> HACS can still be used to install/update the files; it just won't offer a
+> setup wizard afterwards.
+
+### HACS
+1. Add this repository as a [custom repository](https://www.hacs.xyz/docs/faq/custom_repositories/) in HACS (it isn't in the default store)
+2. Install "Muller Intuis" from HACS
+3. Restart Home Assistant
+4. Add the YAML configuration below
 
 ### Manual Installation
 1. Copy the `muller_intuis` folder to your `custom_components` directory
 2. Restart Home Assistant
-3. Go to Configuration → Integrations
-4. Click "Add Integration"
-5. Search for "Muller Intuis"
+3. Add the YAML configuration below
 
 ## Configuration
-
-### UI Configuration (Recommended)
-1. Go to **Configuration** → **Integrations**
-2. Click **"Add Integration"**
-3. Search for **"Muller Intuis"**
-4. Enter your credentials:
-   - **Username**: Your Muller Intuis account username
-   - **Password**: Your Muller Intuis account password
-   - **Client ID**: Your API client ID
-   - **Client Secret**: Your API client secret
-   - **Base URL**: `https://app.muller-intuitiv.net` (default)
 
 ### YAML Configuration
 Add to your `configuration.yaml`:
@@ -71,14 +61,13 @@ muller_intuis:
   password: your_password
   client_id: your_client_id
   client_secret: your_client_secret
-  base_url: https://app.muller-intuitiv.net  # Optional
 ```
 
 ## Entities Created
 
 ### Climate Entities
 - **Entity ID**: `climate.{room_name}`
-- **Features**: Temperature control, HVAC modes, ECO preset for frost protection
+- **Features**: Temperature control, HVAC modes, AWAY preset for non-expiring frost protection
 - **Attributes**: Current temperature, target temperature, HVAC action
 
 ### Water Heater Entities
@@ -129,7 +118,7 @@ muller_intuis:
 ### Climate Services
 - `climate.set_temperature` - Set target temperature
 - `climate.set_hvac_mode` - Change HVAC mode (heat/auto/off)
-- `climate.set_preset_mode` - Enable frost protection (ECO preset)
+- `climate.set_preset_mode` - Set `preset_mode: away` for non-expiring frost protection ("hg"); ideal for a long-term-away automation
 
 ### Water Heater Services
 - `water_heater.set_operation_mode` - Change water heater mode
@@ -150,11 +139,19 @@ WARNING: No water heater module found for room
 ```
 **Solution**: Check device logs for module types and bridge assignments
 
-#### Energy Data Gaps
-```
-WARNING: Large negative energy contribution detected
-```
-**Solution**: Integration now handles counter resets automatically
+#### Energy Dashboard Shows a Large Negative Spike
+This happens if the cumulative sum statistic was ever reset or reseeded
+incorrectly (e.g. during an outage, or before the `get_last_statistics`
+continuity fix). The integration itself can't fix historical data - use
+**Developer Tools → Statistics → Adjust sum** on the affected hour to
+correct it manually.
+
+#### Statistics Not Appearing / `HomeAssistantError: Statistics metadata must specify ...`
+Means you're on an HA version that added a new required statistics
+metadata field this integration didn't yet know about when you hit this.
+Check you're on the latest version of the integration and look at the
+exact field name in the error to track down which metadata key needs
+adding in `sensor.py`.
 
 ### Debug Logging
 Enable debug logging in `configuration.yaml`:
@@ -176,8 +173,7 @@ If water heater controls fail:
 ### Architecture
 ```
 muller_intuis/
-├── __init__.py              # Integration setup and platform loading
-├── config_flow.py           # UI configuration flow
+├── __init__.py              # YAML setup (async_setup) and config-entry setup (async_setup_entry)
 ├── const.py                 # Constants and configuration
 ├── coordinator.py           # Data update coordinators
 ├── models.py                # Data models and API response parsing
@@ -185,8 +181,13 @@ muller_intuis/
 ├── climate.py               # Climate platform
 ├── water_heater.py          # Water heater platform
 ├── sensor.py                # Energy statistics handling
+├── services.py              # Statistics-clearing helper (not yet registered as a callable service)
 └── manifest.json            # Integration metadata
 ```
+
+There's no `config_flow.py` yet, so `async_setup_entry` (and the config-entry
+code paths it enables) is currently unreachable in practice - see
+Installation above.
 
 ### Key Classes
 - **MullerIntuisConfigCoordinator**: One-time configuration data
@@ -210,9 +211,19 @@ muller_intuis/
 
 ### Code Style
 - Follow Home Assistant development guidelines
-- Use `ruff` for code formatting and linting
+- Formatting/linting/types are enforced via `pre-commit` (black, isort, flake8, mypy) - run `uvx pre-commit run --all-files`
 - Include comprehensive logging
 - Write docstrings for all methods
+
+### Testing
+This project uses [uv](https://docs.astral.sh/uv/) and
+[pytest-homeassistant-custom-component](https://github.com/MatthewFlamm/pytest-homeassistant-custom-component):
+
+```bash
+uv sync                # install dependencies (including dev/test group)
+uv run pytest          # run the test suite
+uvx pre-commit run --all-files   # formatting, lint, type checks
+```
 
 ## License
 
@@ -227,9 +238,12 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## Changelog
 
 ### Latest Version
+- ✅ **Non-expiring manual overrides**: Manual setpoints now carry a far-future end time, preventing silent reversion to the Home schedule after ~48 hours
+- ✅ **AWAY preset for frost guard**: Renamed from ECO to AWAY to match HA's semantics; use it for long-term-away automations
+- ✅ **HA 2026.11 compatibility**: Fixed `mean_type`/`unit_class` statistics metadata requirements, migrated climate/water_heater to `native_*` temperature attributes, and gated device attachment to config-entry setups only
+- ✅ **Cumulative sum continuity**: Energy statistics now seed from the last stored value via `get_last_statistics`, instead of resetting to 0 after a gap
 - ✅ **Climate Control**: Full HVAC mode support with frost protection
 - ✅ **Water Heater Control**: Three-mode operation with bridge routing
-- ✅ **Energy Monitoring**: Cumulative statistics with counter reset handling
 - ✅ **OAuth2 Authentication**: Automatic token management
 - ✅ **Device Discovery**: Automatic room and module detection
 - ✅ **Bridge Support**: Proper module communication routing
