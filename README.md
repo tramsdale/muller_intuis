@@ -139,6 +139,16 @@ WARNING: No water heater module found for room
 ```
 **Solution**: Check device logs for module types and bridge assignments
 
+#### Water Heater Shows the Wrong Operation Mode
+```
+WARNING: Unrecognized water heater contactor_mode '...' for room ...; treating as Off
+```
+**Solution**: The cloud returned a `contactor_mode` value the integration
+doesn't yet map to Off/Auto/Force On (known ones: `off`; `home`/`auto`/
+`schedule`; `manual`/`on`/`forced`/`force`/`override`/`temporary_on`).
+Check `water_heater.py`'s `_FORCE_ON_MODES`/`_AUTO_MODES` and add the new
+value to the appropriate list.
+
 #### Energy Dashboard Shows a Large Negative Spike
 This happens if the cumulative sum statistic was ever reset or reseeded
 incorrectly (e.g. during an outage, or before the `get_last_statistics`
@@ -238,6 +248,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## Changelog
 
 ### Latest Version
+- ✅ **Water heater status reporting**: Fixed Force On reporting as "Off" - the cloud reports `contactor_mode=temporary_on` for a module just set to Force On, but the mapping didn't recognize that value and silently fell back to Off. Unrecognized contactor modes now log a warning instead of defaulting silently.
 - ✅ **Non-expiring manual overrides**: Manual setpoints now carry a far-future end time, preventing silent reversion to the Home schedule after ~48 hours
 - ✅ **AWAY preset for frost guard**: Renamed from ECO to AWAY to match HA's semantics; use it for long-term-away automations
 - ✅ **HA 2026.11 compatibility**: Fixed `mean_type`/`unit_class` statistics metadata requirements, migrated climate/water_heater to `native_*` temperature attributes, and gated device attachment to config-entry setups only

@@ -58,6 +58,19 @@ to `eco` anywhere (old automations, cached docs), treat it as `away`.
 - `Force On` — boosts the water heater on immediately (this is a
   temporary/boost action by design, not a persistent override)
 
+**Known history:** until mid-December 2025, setting `Force On` would
+correctly turn the heater on, but the entity's reported state stayed
+stuck on `Off` for as long as the boost was active (confirmed from logs:
+power draw and tank temperature rose normally while the entity said
+`Off`). The cause was the cloud reporting `contactor_mode=temporary_on`
+for an active Force On, which the integration didn't recognize, so it
+silently defaulted to `Off`. This is now fixed. If a user reports a
+water heater state that looks wrong, check the logs for `Unrecognized
+water heater contactor_mode` — that warning (added as part of the fix)
+means the cloud returned yet another mode string the integration
+doesn't know about yet, and the entity is defaulting to `Off` even
+though the real state may be different.
+
 ## Known history — don't be surprised by this
 
 In December 2025 (before this integration's `v0.1.0`+ fixes), a
@@ -97,3 +110,7 @@ reports heating turning on by itself while away, check:
   purpose-built mode for an extended absence.
 - Don't try to control energy/statistics entities directly - they're
   read-only history, not controllable devices.
+- Don't take a `water_heater.*` entity's reported state as certain proof
+  of the physical device's state if the user describes something
+  different - check the logs for an "Unrecognized water heater
+  contactor_mode" warning first (see Water heater: modes above).
