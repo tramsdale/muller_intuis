@@ -248,6 +248,7 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## Changelog
 
 ### Latest Version
+- ✅ **Phantom hot-water statistics**: Fixed bathroom/utility rooms with no real water-heater module getting a second, never-updated `muller_intuis_hot_water_energy_...` statistic series alongside their correct heating one on every restart. If you've restarted before this fix, remove the old phantom entries yourself via Developer Tools → Statistics - this only stops new ones from appearing.
 - ✅ **Water heater status reporting**: Fixed Force On reporting as "Off" - the cloud reports `contactor_mode=temporary_on` for a module just set to Force On, but the mapping didn't recognize that value and silently fell back to Off. Unrecognized contactor modes now log a warning instead of defaulting silently.
 - ✅ **Non-expiring manual overrides**: Manual setpoints now carry a far-future end time, preventing silent reversion to the Home schedule after ~48 hours
 - ✅ **AWAY preset for frost guard**: Renamed from ECO to AWAY to match HA's semantics; use it for long-term-away automations

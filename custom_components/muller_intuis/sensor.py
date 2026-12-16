@@ -91,6 +91,7 @@ async def _setup_energy_statistics_handlers(
                 )
 
                 # Create statistics handlers for each room
+                handlers: dict[str, MullerIntuisEnergyStatisticsHandler] = {}
                 for room_id, room in config_coordinator.data.rooms.items():
                     _LOGGER.debug(
                         "Creating energy statistics handler for room %s (%s)",
@@ -141,40 +142,23 @@ async def _setup_energy_statistics_handlers(
                     energy_coordinator.async_add_listener(
                         handler.handle_coordinator_update
                     )
+                    handlers[room_id] = handler
 
                 _LOGGER.info(
                     "Setup %d energy statistics handlers",
                     len(config_coordinator.data.rooms),
                 )
 
-                # Trigger immediate refresh if coordinator has data
+                # Trigger immediate processing if the coordinator already has
+                # data, reusing the same handlers created above (not a second,
+                # independently-classified set - that previously caused
+                # bathroom/utility rooms to get a phantom hot_water statistic
+                # alongside their correct heating one).
                 if energy_coordinator.data:
                     _LOGGER.info(
                         "Energy coordinator has data, triggering statistics processing"
                     )
-                    # Process statistics for all room handlers
-                    for room_id, room in config_coordinator.data.rooms.items():
-                        # Determine energy type for this room
-                        has_water_heater_modules = any(
-                            config_coordinator.data.devices.get(
-                                module_id, type("Device", (), {"muller_type": None})()
-                            ).muller_type
-                            in ["NWH", "NMW", "WH", "WATER_HEATER"]
-                            for module_id in room.modules
-                        ) or room.room_type in ["bathroom", "utility"]
-
-                        energy_type = (
-                            "hot_water" if has_water_heater_modules else "heating"
-                        )
-
-                        handler = MullerIntuisEnergyStatisticsHandler(
-                            hass=hass,
-                            coordinator=energy_coordinator,
-                            home_id=config_coordinator.data.home_id,
-                            room_id=room_id,
-                            room_name=room.name,
-                            energy_type=energy_type,
-                        )
+                    for handler in handlers.values():
                         handler.handle_coordinator_update()
                 else:
                     _LOGGER.info(

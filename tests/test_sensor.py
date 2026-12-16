@@ -7,7 +7,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.muller_intuis import sensor as sensor_module
-from custom_components.muller_intuis.models import MullerIntuisEnergyMeasurement
+from custom_components.muller_intuis.models import (
+    MullerIntuisData,
+    MullerIntuisEnergyMeasurement,
+)
 from custom_components.muller_intuis.sensor import MullerIntuisEnergyStatisticsHandler
 
 
@@ -133,3 +136,63 @@ async def test_cumulative_sum_starts_at_zero_with_no_prior_history(
 
     _, _, statistics = mock_upload.call_args[0]
     assert [s["sum"] for s in statistics] == [100.0]
+
+
+async def test_bathroom_without_water_heater_module_is_classified_as_heating(
+    hass: HomeAssistant,
+) -> None:
+    """A bathroom/utility room with no water-heater module stays "heating".
+
+    Regression test: the immediate-processing pass (which runs whenever the
+    energy coordinator already has data at startup) used to also treat any
+    room_type of "bathroom"/"utility" as hot_water regardless of whether the
+    room actually had a water-heater module, creating a second, phantom
+    muller_intuis_hot_water_energy_... statistic series for rooms that only
+    ever had ordinary heating.
+    """
+    homesdata = {
+        "body": {
+            "homes": [
+                {
+                    "id": "home-1",
+                    "name": "My Home",
+                    "rooms": [
+                        {
+                            "id": "room-1",
+                            "name": "Family Bathroom",
+                            "type": "bathroom",
+                        },
+                    ],
+                    "modules": [
+                        {"id": "mod-thermostat", "type": "NMH", "name": "Thermostat"},
+                    ],
+                }
+            ]
+        }
+    }
+    data = MullerIntuisData.from_api_response(homesdata)
+    data.rooms["room-1"].modules = ["mod-thermostat"]
+
+    config_coordinator = MagicMock()
+    config_coordinator.data = data
+
+    energy_coordinator = MagicMock()
+    energy_coordinator.data = MagicMock(measurements=[])
+    energy_coordinator.async_add_listener = MagicMock()
+
+    await sensor_module._setup_energy_statistics_handlers(
+        hass,
+        {
+            "config_coordinator": config_coordinator,
+            "energy_coordinator": energy_coordinator,
+        },
+        MagicMock(),
+    )
+
+    # Exactly one handler must be registered for the room - not a second,
+    # differently-classified one from the immediate-processing pass.
+    energy_coordinator.async_add_listener.assert_called_once()
+    (registered_callback,) = energy_coordinator.async_add_listener.call_args[0]
+    registered_handler = registered_callback.__self__
+    assert registered_handler.energy_type == "heating"
+    assert "hot_water" not in registered_handler.unique_id

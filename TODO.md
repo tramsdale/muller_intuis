@@ -6,42 +6,23 @@ care, or they're judgment calls rather than unambiguous dead code/bugs.
 See git history around that date for the full review and the safe fixes
 that were already applied.
 
-## 1. `sensor.py`: hot-water room misclassification (higher risk)
+## 1. ~~`sensor.py`: hot-water room misclassification~~ (fixed 2026-12-16)
 
-`_setup_energy_statistics_handlers` classifies whether a room is a
-"hot water" vs "heating" room using two different checks:
+Fixed: the immediate-processing pass now reuses the same handlers created
+and listener-registered by the first loop instead of building a second,
+differently-classified set. Confirmed from live logs that the first
+loop's module-type-only classification was the one actually driving
+ongoing updates, so this didn't orphan any real statistic history - it
+just stopped creating a second, never-updated-again
+`muller_intuis_hot_water_energy_...` series for bathroom/utility rooms
+with no real water-heater module on every restart.
 
-- The first loop (which creates the real, listener-registered handler)
-  checks only module types (`NWH`/`NMW`/`WH`/`WATER_HEATER`).
-- The second loop (which fires one immediate `handle_coordinator_update()`
-  if `energy_coordinator.data` is already populated - which it usually is
-  by the time this runs) *also* OR's in
-  `room.room_type in ["bathroom", "utility"]`.
-
-For a bathroom/utility room with no detected water-heater module, these
-two checks disagree, producing two different `energy_type` values and
-thus two different `unique_id`/`statistic_id` values for the same room -
-one of which belongs to a handler that's never actually wired up to the
-coordinator's ongoing updates.
-
-**Why this is risky to just fix:** whichever classification is "live"
-today has already been writing to a specific `muller_intuis:...`
-statistic_id, with real history attached. Changing the logic could orphan
-that history and start a new statistic series for the affected room(s) -
-the same kind of dashboard discontinuity as the `mean_type`/cumulative-sum
-incidents already fixed this cycle.
-
-**Before fixing:** check Developer Tools → Statistics for the actual
-current statistic_ids in use for each room, decide whether any need
-renaming/migrating, then unify the two checks (the module-type check is
-probably the correct one - `room_type` alone doesn't mean there's
-actually a water heater device in that room).
-
-Also: the second loop constructs a brand-new
-`MullerIntuisEnergyStatisticsHandler` per room just to call
-`.handle_coordinator_update()` once, then discards it - should reuse the
-handler already created and listener-registered in the first loop instead
-of building a second one that may have a different `energy_type`.
+**Follow-up for you to do manually:** the phantom `hot_water` statistics
+already created by past restarts are still sitting in the database. This
+fix only stops new ones from appearing - remove the existing phantom
+entries yourself via Developer Tools → Statistics (search for
+`muller_intuis_hot_water_energy_...` entries for Boot Room, Master
+Ensuite, Family Bathroom, Bedroom 2 ensuite, and Mezzanine Bathroom).
 
 ## 2. `__init__.py`: `async_setup` bypasses the coordinator's refresh machinery
 
@@ -90,6 +71,6 @@ rather than removing it as part of a "just delete dead code" pass.
 
 Several of the above only matter in `async_setup_entry`, which can't run
 today because there's no `config_flow.py`. If a config flow is ever added,
-items 1-3 above (and anything else in the config-entry code paths) need to
+items 2-3 above (and anything else in the config-entry code paths) need to
 be exercised and tested for the first time, not assumed to work because
 they look structurally similar to the YAML path.
