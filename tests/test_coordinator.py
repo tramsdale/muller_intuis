@@ -53,7 +53,7 @@ def populated_config_coordinator(
 ) -> MullerIntuisConfigCoordinator:
     """A config coordinator pre-populated with sample home/room/device data."""
     config_coordinator._config_data = MullerIntuisData.from_api_response(
-        HOMESDATA_PAYLOAD, {}
+        HOMESDATA_PAYLOAD
     )
     # Rooms need bridge_id/modules set up for the energy coordinator's room
     # iteration; wire module 1 (thermostat) to room-1 and module 2

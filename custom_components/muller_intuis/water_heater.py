@@ -57,24 +57,6 @@ async def async_setup_entry(
                 room.modules,
             )
 
-            # Log device types for each module in this room
-            for module_id in room.modules:
-                device = config_coordinator.data.devices.get(module_id)
-                if device:
-                    _LOGGER.debug(
-                        "Room %s module_id=%s: device_type=%s, muller_type=%s",
-                        room.name,
-                        module_id,
-                        getattr(device, "device_type", "unknown"),
-                        getattr(device, "muller_type", "unknown"),
-                    )
-                else:
-                    _LOGGER.debug(
-                        "Room %s module_id=%s: no device data found",
-                        room.name,
-                        module_id,
-                    )
-
             # Check if room has any modules that could be water heaters
             # Look for specific module types or room types that indicate water heating
             water_heater_modules = []

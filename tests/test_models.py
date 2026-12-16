@@ -39,12 +39,6 @@ class TestMullerIntuisDevice:
             {
                 "name": "Thermostat",
                 "bridge": "bridge-1",
-                "current_temperature": 19.5,
-                "target_temperature": 21.0,
-                "mode": "home",
-                "open_window": False,
-                "boost_status": True,
-                "presence": True,
                 "type": "NMH",
             },
         )
@@ -52,12 +46,6 @@ class TestMullerIntuisDevice:
         assert device.device_id == "module-1"
         assert device.name == "Thermostat"
         assert device.bridge_id == "bridge-1"
-        assert device.current_temperature == 19.5
-        assert device.target_temperature == 21.0
-        assert device.mode == "home"
-        assert device.open_window is False
-        assert device.boost_status is True
-        assert device.presence is True
         assert device.muller_type == "NMH"
 
     def test_from_api_data_defaults_missing_fields_to_none(self) -> None:
@@ -135,53 +123,51 @@ class TestMullerIntuisData:
             }
         }
 
-    def test_from_api_response_builds_homes_rooms_and_devices(self) -> None:
+    def test_from_api_response_builds_rooms_and_devices(self) -> None:
         """from_api_response builds the full object graph from a homesdata payload."""
-        data = MullerIntuisData.from_api_response(self._sample_homesdata(), {})
+        data = MullerIntuisData.from_api_response(self._sample_homesdata())
 
         assert data.home_id == "home-1"
         assert set(data.rooms) == {"room-1"}
         assert set(data.devices) == {"mod-1"}
-        assert data.homes["home-1"].name == "My Home"
         assert data.devices["mod-1"].muller_type == "NMH"
 
     def test_from_api_response_handles_empty_payload(self) -> None:
         """An empty homesdata payload yields empty collections, not an error."""
-        data = MullerIntuisData.from_api_response({}, {})
+        data = MullerIntuisData.from_api_response({})
 
         assert data.home_id == ""
-        assert data.homes == {}
         assert data.rooms == {}
         assert data.devices == {}
 
     def test_get_device_by_id(self) -> None:
         """get_device returns the matching device when an ID is given."""
-        data = MullerIntuisData.from_api_response(self._sample_homesdata(), {})
+        data = MullerIntuisData.from_api_response(self._sample_homesdata())
         device = data.get_device("mod-1")
         assert device is not None
         assert device.device_id == "mod-1"
 
     def test_get_device_falls_back_to_first_available(self) -> None:
         """get_device without an ID (or with an unknown one) returns some device."""
-        data = MullerIntuisData.from_api_response(self._sample_homesdata(), {})
+        data = MullerIntuisData.from_api_response(self._sample_homesdata())
         assert data.get_device("unknown-id").device_id == "mod-1"
         assert data.get_device().device_id == "mod-1"
 
     def test_get_device_returns_none_when_no_devices(self) -> None:
         """get_device returns None when there are no devices at all."""
-        data = MullerIntuisData.from_api_response({}, {})
+        data = MullerIntuisData.from_api_response({})
         assert data.get_device() is None
 
     def test_get_room_by_id_and_fallback(self) -> None:
         """get_room mirrors get_device's lookup/fallback behaviour."""
-        data = MullerIntuisData.from_api_response(self._sample_homesdata(), {})
+        data = MullerIntuisData.from_api_response(self._sample_homesdata())
         assert data.get_room("room-1").room_id == "room-1"
         assert data.get_room("unknown").room_id == "room-1"
         assert data.get_room().room_id == "room-1"
 
     def test_get_room_returns_none_when_no_rooms(self) -> None:
         """get_room returns None when there are no rooms at all."""
-        data = MullerIntuisData.from_api_response({}, {})
+        data = MullerIntuisData.from_api_response({})
         assert data.get_room() is None
 
 
@@ -192,13 +178,13 @@ class TestMullerIntuisEnergyMeasurement:
         """from_api_data maps and coerces the expected API keys."""
         measurement = MullerIntuisEnergyMeasurement.from_api_data(
             {
-                "timestamp": "123",
+                "timestamp": 123,
                 "energy": "45.6",
                 "room_id": "room-1",
                 "device_id": "device-1",
             }
         )
-        assert measurement.timestamp == "123"
+        assert measurement.timestamp == 123
         assert measurement.energy_wh == 45.6
         assert measurement.room_id == "room-1"
         assert measurement.device_id == "device-1"

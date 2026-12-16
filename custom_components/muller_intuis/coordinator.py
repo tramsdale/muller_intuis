@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -29,7 +29,6 @@ class MullerIntuisConfigCoordinator:
         self, hass: HomeAssistant, entry: ConfigEntry | None, api: muller_intuisAPI
     ) -> None:
         """Initialize the config coordinator."""
-        self.hass = hass
         self.entry = entry
         self.api = api
         self._config_data: MullerIntuisData | None = None
@@ -47,8 +46,7 @@ class MullerIntuisConfigCoordinator:
             if not raw_homesdata:
                 raise UpdateFailed("No homes data received from API")
 
-            # Create config data with empty homestatus for now
-            self._config_data = MullerIntuisData.from_api_response(raw_homesdata, {})
+            self._config_data = MullerIntuisData.from_api_response(raw_homesdata)
             _LOGGER.info(
                 "Successfully loaded configuration with %d devices",
                 len(self._config_data.devices),
@@ -207,15 +205,11 @@ class MullerIntuisDataUpdateCoordinator(
                     room_id=room.room_id,
                     home_id=room.home_id,
                     name=room.name,
-                    muller_type=room.muller_type,
                     modules=room.modules,
                     # Update these fields from homestatus
                     current_temperature=room_status.get("therm_measured_temperature"),
                     target_temperature=room_status.get("therm_setpoint_temperature"),
                     mode=effective_mode,  # effective mode (water heater or thermostat)
-                    open_window=room_status.get("open_window"),
-                    boost_status=room_status.get("boost_status"),
-                    presence=room_status.get("presence"),
                 )
 
                 # Log status values for debugging
@@ -262,9 +256,7 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
             hass,
             _LOGGER,
             name=f"{DOMAIN}_energy_{config_coordinator.data.home_id}",
-            update_interval=timedelta(
-                hours=1
-            ),  # Update every 6 hours for historic data
+            update_interval=timedelta(hours=1),
         )
         self.api = api
         self.config_coordinator = config_coordinator
@@ -281,8 +273,6 @@ class MullerIntuisEnergyCoordinator(DataUpdateCoordinator[MullerIntuisEnergyData
     async def _async_update_data(self) -> MullerIntuisEnergyData:
         """Fetch historic energy measurement data."""
         # Calculate fresh timestamp range on each call (last 24 hours)
-        from datetime import datetime
-
         # Set end_date to start of current hour
         now = datetime.now()
         end_time = now.replace(minute=0, second=0, microsecond=0)

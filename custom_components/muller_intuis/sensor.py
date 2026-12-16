@@ -19,7 +19,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter
 
+from .const import DOMAIN
 from .coordinator import MullerIntuisEnergyCoordinator
+from .models import MullerIntuisDevice
 
 try:
     # Added in HA 2026.11; has_mean/has_sum are deprecated in favour of
@@ -41,7 +43,7 @@ async def async_setup_entry(
     """Set up Muller Intuis sensors from a config entry."""
     _LOGGER.debug("Setting up Muller Intuis sensor platform")
 
-    coordinators = entry.runtime_data
+    coordinators = hass.data[DOMAIN][entry.entry_id]
     _LOGGER.debug("Available coordinators: %s", list(coordinators.keys()))
 
     await _setup_energy_statistics_handlers(hass, coordinators, async_add_entities)
@@ -54,8 +56,6 @@ async def async_setup_platform(
     discovery_info: dict | None = None,
 ) -> None:
     """Set up Muller Intuis energy sensors from YAML platform discovery."""
-    from .const import DOMAIN
-
     _LOGGER.info("Starting sensor platform setup from YAML discovery")
 
     # For YAML setup, coordinators are stored in hass.data
@@ -98,23 +98,11 @@ async def _setup_energy_statistics_handlers(
                         room.name,
                     )
 
-                    # Log device information for debugging
-                    for module_id in room.modules:
-                        device = config_coordinator.data.devices.get(module_id)
-                        if device:
-                            _LOGGER.debug(
-                                "Room %s module %s: muller_type=%s",
-                                room.name,
-                                module_id,
-                                getattr(device, "muller_type", "unknown"),
-                            )
-
                     # Determine if this room is a hot water room or heating room
-                    # Check if room has water heater modules or is a
-                    # utility/bathroom room
+                    # Check if room has water heater modules
                     has_water_heater_modules = any(
                         config_coordinator.data.devices.get(
-                            module_id, type("Device", (), {"muller_type": None})()
+                            module_id, MullerIntuisDevice(device_id=module_id)
                         ).muller_type
                         in [
                             "NWH",
@@ -597,29 +585,3 @@ class MullerIntuisEnergyStatisticsHandler:
         )
 
         async_add_external_statistics(self.hass, metadata, statistics)
-
-
-async def backfill_energy(
-    hass: HomeAssistant, name: str, energy_wh: float, hours_ago: int
-) -> None:
-    """Legacy utility function for backfilling energy data."""
-    timestamp = dt_util.utcnow() - timedelta(hours=hours_ago)
-
-    metadata: dict[str, Any] = {
-        "has_mean": False,
-        "has_sum": True,
-        "unit_of_measurement": UnitOfEnergy.WATT_HOUR,
-        "unit_class": EnergyConverter.UNIT_CLASS,
-        "statistic_id": f"sensor.{name.lower().replace(' ', '_')}",
-    }
-    if StatisticMeanType is not None:
-        metadata["mean_type"] = StatisticMeanType.NONE
-
-    statistics = [
-        {
-            "start": timestamp,
-            "sum": energy_wh,
-        }
-    ]
-
-    async_add_external_statistics(hass, metadata, statistics)

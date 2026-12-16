@@ -13,10 +13,8 @@ _LOGGER = logging.getLogger(__name__)
 AUTH_URL = "https://app.muller-intuitiv.net/oauth2/token"
 DATA_URL = "https://app.muller-intuitiv.net/api/homesdata"
 STATUS_URL = "https://app.muller-intuitiv.net/syncapi/v1/homestatus"
-CONTROL_URL = "https://app.muller-intuitiv.net/syncapi/v1/getconfigs"
 SETSTATE_URL = "https://app.muller-intuitiv.net/syncapi/v1/setstate"
 MEASURE_URL = "https://app.muller-intuitiv.net/api/gethomemeasure"
-SETCONTACTOR_URL = "https://app.muller-intuitiv.net/api/set_dhw_mode"
 
 # Cache expiry time in seconds (300 seconds)
 CACHE_EXPIRY = 300
@@ -126,7 +124,7 @@ class muller_intuisAPI:
         }
 
         try:
-            async with self._session.get(f"{DATA_URL}", headers=headers) as resp:
+            async with self._session.get(DATA_URL, headers=headers) as resp:
                 data = await resp.json()
                 _LOGGER.debug("Successfully fetched homesdata")
                 return data
@@ -170,7 +168,7 @@ class muller_intuisAPI:
 
         try:
             async with self._session.get(
-                f"{STATUS_URL}", headers=headers, params=payload
+                STATUS_URL, headers=headers, params=payload
             ) as resp:
                 data = await resp.json()
                 # Cache the response

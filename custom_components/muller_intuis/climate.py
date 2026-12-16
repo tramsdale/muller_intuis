@@ -87,7 +87,7 @@ async def async_setup_entry(
                 for module_id in room.modules
             )
             if has_climate_modules:
-                unique_id = f"{entry.entry_id}_climate_room_{room.room_id}"
+                unique_id = f"muller_intuis_climate_room_{room.room_id}"
                 if unique_id not in existing_entity_ids:
                     _LOGGER.debug(
                         "Adding new climate entity for room %s (%s)",
@@ -320,11 +320,12 @@ class MullerIntuisClimate(
                     self.room.home_id, self.room.room_id, temperature
                 )
             else:
-                # Default behavior for entities without specific room
-                _LOGGER.debug(
-                    "Setting temperature %s for default climate entity", temperature
+                # The default entity has no room to address - there's no
+                # home-wide temperature concept in the Intuis API
+                _LOGGER.warning(
+                    "Cannot set temperature: default climate entity has no room"
                 )
-                await self.coordinator.api.set_temperature("default", temperature)
+                return
 
             await self.coordinator.async_request_refresh()
         except Exception as err:
@@ -354,11 +355,12 @@ class MullerIntuisClimate(
                     self.room.home_id, self.room.room_id, mode_str
                 )
             else:
-                # Default behavior for entities without specific room
-                _LOGGER.debug(
-                    "Setting HVAC mode %s for default climate entity", mode_str
+                # The default entity has no room to address - there's no
+                # home-wide HVAC mode concept in the Intuis API
+                _LOGGER.warning(
+                    "Cannot set HVAC mode: default climate entity has no room"
                 )
-                await self.coordinator.api.set_mode("default", mode_str)
+                return
 
             await self.coordinator.async_request_refresh()
         except Exception as err:
@@ -396,11 +398,12 @@ class MullerIntuisClimate(
                     self.room.home_id, self.room.room_id, mode_str
                 )
             else:
-                # Default behavior for entities without specific room
-                _LOGGER.debug(
-                    "Setting preset mode %s for default climate entity", preset_mode
+                # The default entity has no room to address - there's no
+                # home-wide preset concept in the Intuis API
+                _LOGGER.warning(
+                    "Cannot set preset mode: default climate entity has no room"
                 )
-                await self.coordinator.api.set_mode("default", mode_str)
+                return
 
             await self.coordinator.async_request_refresh()
         except Exception as err:

@@ -26,16 +26,9 @@ class MullerIntuisDevice:
     """Model for a Muller Intuis device."""
 
     device_id: str
-    room_id: str | None = None
     name: str | None = None
     muller_type: str | None = None
     bridge_id: str | None = None
-    current_temperature: float | None = None
-    target_temperature: float | None = None
-    mode: str | None = None
-    open_window: bool | None = None
-    boost_status: bool | None = None
-    presence: bool | None = None
 
     @classmethod
     def from_api_data(cls, device_id: str, data: dict[str, Any]) -> MullerIntuisDevice:
@@ -47,12 +40,6 @@ class MullerIntuisDevice:
             device_id=device_id,
             name=data.get("name"),
             bridge_id=data.get("bridge"),
-            current_temperature=data.get("current_temperature"),
-            target_temperature=data.get("target_temperature"),
-            mode=data.get("mode"),
-            open_window=data.get("open_window"),
-            boost_status=data.get("boost_status"),
-            presence=data.get("presence"),
             muller_type=data.get("type"),
         )
 
@@ -71,14 +58,6 @@ class MullerIntuisDevice:
 
 
 @dataclass
-class MullerIntuisHome:
-    """Model for a Muller Intuis home."""
-
-    name: str
-    rooms: dict[str, MullerIntuisRoom]
-
-
-@dataclass
 class MullerIntuisRoom:
     """Model for a Muller Intuis room."""
 
@@ -86,14 +65,10 @@ class MullerIntuisRoom:
     room_id: str
     home_id: str
     modules: list[str]
-    muller_type: str | None = None
     room_type: str | None = None
     current_temperature: float | None = None
     target_temperature: float | None = None
     mode: str | None = None
-    open_window: bool | None = None
-    boost_status: bool | None = None
-    presence: bool | None = None
     bridge_id: str | None = None
 
     @classmethod
@@ -115,21 +90,15 @@ class MullerIntuisRoom:
 class MullerIntuisData:
     """Model for Muller Intuis API response data."""
 
-    homes: dict[str, MullerIntuisHome]
     rooms: dict[str, MullerIntuisRoom]
     devices: dict[str, MullerIntuisDevice]
     home_id: str
 
     @classmethod
-    def from_api_response(
-        cls, response_homesdata: dict[str, Any], response_homestatus: dict[str, Any]
-    ) -> MullerIntuisData:
+    def from_api_response(cls, response_homesdata: dict[str, Any]) -> MullerIntuisData:
         """Create data model from API response."""
         _LOGGER.debug("Processing API response data to create MullerIntuisData model")
         devices = {}
-
-        # Process the homesdata response to build homes and rooms
-        homes = {}
         rooms = {}
         home_id = ""
         device_count = 0
@@ -158,29 +127,21 @@ class MullerIntuisData:
                 devices[module["id"]] = device
                 device_count += 1
 
-            homes[home["id"]] = MullerIntuisHome(
-                name=home.get("name", ""),
-                rooms=rooms,
-            )
             home_id = home["id"]
 
         _LOGGER.info(
             "Successfully created MullerIntuisData model with %d devices "
-            "across %d homes and %d rooms",
+            "across %d rooms",
             device_count,
-            len(homes),
             len(rooms),
         )
-        return cls(devices=devices, homes=homes, rooms=rooms, home_id=home_id)
+        return cls(devices=devices, rooms=rooms, home_id=home_id)
 
     def get_device(self, device_id: str | None = None) -> MullerIntuisDevice | None:
         """Get device by ID or default device."""
         if device_id and device_id in self.devices:
             _LOGGER.debug("Found device with ID: %s", device_id)
             return self.devices[device_id]
-        if "default" in self.devices:
-            _LOGGER.debug("Using default device")
-            return self.devices["default"]
         if self.devices:
             device = next(iter(self.devices.values()))
             _LOGGER.debug("Using first available device: %s", device.device_id)
@@ -193,9 +154,6 @@ class MullerIntuisData:
         if room_id and room_id in self.rooms:
             _LOGGER.debug("Found room with ID: %s", room_id)
             return self.rooms[room_id]
-        if "default" in self.rooms:
-            _LOGGER.debug("Using default room")
-            return self.rooms["default"]
         if self.rooms:
             room = next(iter(self.rooms.values()))
             _LOGGER.debug("Using first available room: %s", room.room_id)
@@ -208,7 +166,7 @@ class MullerIntuisData:
 class MullerIntuisEnergyMeasurement:
     """Model for energy measurement data point."""
 
-    timestamp: str
+    timestamp: int
     energy_wh: float
     room_id: str | None = None
     device_id: str | None = None
@@ -257,22 +215,9 @@ class MullerIntuisEnergyData:
                 )
 
                 for idx, energy in enumerate(value):
-                    _LOGGER.debug(
-                        "Room %s measurement %d: %s Wh",
-                        room.get("id", "Unknown"),
-                        idx,
-                        str(energy),
-                    )
                     # For the time being, we are just going to sum all the
                     # energy values for all rooms
                     energy_sum = sum(0 if x is None else x for x in energy)
-                    _LOGGER.debug(
-                        "Room %s energy data: time=%s, total_energy=%f Wh",
-                        room.get("id", "Unknown"),
-                        format_timestamp_readable(beg_time + idx * step_time),
-                        energy_sum,
-                    )
-                    # Here you can create energy measurement objects if needed
                     measurement = MullerIntuisEnergyMeasurement(
                         timestamp=beg_time + idx * step_time,
                         energy_wh=energy_sum,
