@@ -1,5 +1,6 @@
 """Tests for the Muller Intuis API client."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -204,6 +205,31 @@ async def test_set_temperature_clears_cache_and_returns_response(
     assert api._homestatus_cached_data == {}
 
 
+async def test_set_temperature_includes_far_future_end_time(
+    api: muller_intuisAPI, session: MagicMock
+) -> None:
+    """set_temperature's manual setpoint gets a far-future end time.
+
+    Regression test: the Muller Intuis cloud defaults a "manual" setpoint
+    with no therm_setpoint_end_time to expire after ~48 hours, silently
+    reverting to the Home schedule.
+    """
+    api._access_token = "token-123"
+    api._token_timestamp = __import__("time").time()
+
+    session.post.return_value = _as_context_manager(_mock_response({"status": "ok"}))
+
+    now = __import__("time").time()
+    await api.set_temperature("home-1", "room-1", 21.5)
+
+    _, kwargs = session.post.call_args
+    sent_data = json.loads(kwargs["data"])
+    room = sent_data["home"]["rooms"][0]
+    assert room["therm_setpoint_mode"] == "manual"
+    # At least a year out - comfortably beyond the observed 48h default expiry
+    assert room["therm_setpoint_end_time"] > now + 365 * 24 * 60 * 60
+
+
 async def test_set_mode_clears_cache_and_returns_response(
     api: muller_intuisAPI, session: MagicMock
 ) -> None:
@@ -218,6 +244,40 @@ async def test_set_mode_clears_cache_and_returns_response(
 
     assert result == {"status": "ok"}
     assert api._homestatus_cached_data == {}
+
+
+async def test_set_mode_manual_includes_far_future_end_time(
+    api: muller_intuisAPI, session: MagicMock
+) -> None:
+    """set_mode('manual') gets a far-future end time, same as set_temperature."""
+    api._access_token = "token-123"
+    api._token_timestamp = __import__("time").time()
+
+    session.post.return_value = _as_context_manager(_mock_response({"status": "ok"}))
+
+    now = __import__("time").time()
+    await api.set_mode("home-1", "room-1", "manual")
+
+    _, kwargs = session.post.call_args
+    room = json.loads(kwargs["data"])["home"]["rooms"][0]
+    assert room["therm_setpoint_end_time"] > now + 365 * 24 * 60 * 60
+
+
+@pytest.mark.parametrize("mode", ["home", "off", "hg"])
+async def test_set_mode_non_manual_omits_end_time(
+    api: muller_intuisAPI, session: MagicMock, mode: str
+) -> None:
+    """Non-manual modes (home/off/hg) don't need - and shouldn't get - an end time."""
+    api._access_token = "token-123"
+    api._token_timestamp = __import__("time").time()
+
+    session.post.return_value = _as_context_manager(_mock_response({"status": "ok"}))
+
+    await api.set_mode("home-1", "room-1", mode)
+
+    _, kwargs = session.post.call_args
+    room = json.loads(kwargs["data"])["home"]["rooms"][0]
+    assert "therm_setpoint_end_time" not in room
 
 
 async def test_set_water_heater_mode_clears_cache_and_returns_response(

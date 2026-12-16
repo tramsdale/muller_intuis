@@ -1,8 +1,9 @@
 """Tests for the Muller Intuis climate entity."""
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.components.climate import PRESET_AWAY, HVACMode
 from homeassistant.core import HomeAssistant
 
 from custom_components.muller_intuis.climate import MullerIntuisClimate
@@ -86,3 +87,52 @@ def test_native_current_and_target_temperature_reflect_internal_state(
 
     assert entity.native_current_temperature == 19.5
     assert entity.native_target_temperature == 21.0
+
+
+async def test_async_set_preset_mode_away_sends_hg(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    data_coordinator: MullerIntuisDataUpdateCoordinator,
+    sample_room: MullerIntuisRoom,
+) -> None:
+    """Setting the AWAY preset sends Intuis's non-expiring frost-guard mode.
+
+    This is the lever for a "long-term away" automation: unlike "manual"
+    setpoints, "hg" doesn't carry a default expiry, so it won't silently
+    revert to the Home schedule after ~48 hours.
+    """
+    config_coordinator = MullerIntuisConfigCoordinator(hass, entry=None, api=mock_api)
+    entity = MullerIntuisClimate(config_coordinator, data_coordinator, sample_room)
+    mock_api.set_mode = AsyncMock()
+    data_coordinator.async_request_refresh = AsyncMock()
+
+    await entity.async_set_preset_mode(PRESET_AWAY)
+
+    mock_api.set_mode.assert_awaited_once_with("home-1", "room-1", "hg")
+
+
+async def test_handle_coordinator_update_maps_hg_to_away_preset(
+    hass: HomeAssistant,
+    mock_api: MagicMock,
+    data_coordinator: MullerIntuisDataUpdateCoordinator,
+    sample_room: MullerIntuisRoom,
+) -> None:
+    """Intuis reporting mode='hg' is reflected as HEAT + the AWAY preset."""
+    config_coordinator = MullerIntuisConfigCoordinator(hass, entry=None, api=mock_api)
+    entity = MullerIntuisClimate(config_coordinator, data_coordinator, sample_room)
+    entity.async_write_ha_state = MagicMock()
+
+    updated_room = MullerIntuisRoom(
+        name="Lounge",
+        room_id="room-1",
+        home_id="home-1",
+        modules=[],
+        mode="hg",
+        current_temperature=18.0,
+        target_temperature=18.0,
+    )
+    data_coordinator.data = {"room-1": updated_room}
+    entity._handle_coordinator_update()
+
+    assert entity.hvac_mode == HVACMode.HEAT
+    assert entity.preset_mode == PRESET_AWAY

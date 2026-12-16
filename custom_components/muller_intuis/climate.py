@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from homeassistant.components.climate import (
-    PRESET_ECO,
+    PRESET_AWAY,
     PRESET_NONE,
     ClimateEntity,
     ClimateEntityFeature,
@@ -162,7 +162,7 @@ class MullerIntuisClimate(
         | ClimateEntityFeature.PRESET_MODE
     )
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.AUTO, HVACMode.OFF]
-    _attr_preset_modes = [PRESET_NONE, PRESET_ECO]
+    _attr_preset_modes = [PRESET_NONE, PRESET_AWAY]
 
     def __init__(
         self,
@@ -255,9 +255,10 @@ class MullerIntuisClimate(
                 if updated_room.mode:
                     mode = updated_room.mode.lower()
                     if mode == "hg":
-                        # Frost protection mode maps to HEAT with ECO preset
+                        # Frost protection (hors gel) mode maps to HEAT with
+                        # the AWAY preset
                         self._hvac_mode = HVACMode.HEAT
-                        self._preset_mode = PRESET_ECO
+                        self._preset_mode = PRESET_AWAY
                     elif mode == "manual":
                         self._hvac_mode = HVACMode.HEAT
                         self._preset_mode = PRESET_NONE
@@ -367,10 +368,11 @@ class MullerIntuisClimate(
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set new preset mode."""
         try:
-            if preset_mode == PRESET_ECO:
-                # Frost protection mode
+            if preset_mode == PRESET_AWAY:
+                # Frost protection (hors gel) mode - unlike "manual", this
+                # doesn't expire, so it's the right mode for long-term away
                 mode_str = "hg"
-                _LOGGER.debug("Setting frost protection (ECO preset) mode")
+                _LOGGER.debug("Setting frost protection (AWAY preset) mode")
             else:
                 # PRESET_NONE or other - maintain current HVAC mode behavior
                 if self._hvac_mode == HVACMode.HEAT:

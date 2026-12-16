@@ -23,6 +23,17 @@ CACHE_EXPIRY = 300
 # Token expiry time in seconds (1 hour)
 TOKEN_EXPIRY = 3600
 
+# A "manual" setpoint with no therm_setpoint_end_time is given a default
+# expiry by the Muller Intuis cloud (observed: ~48 hours), after which it
+# silently reverts to the Home schedule. Request an end time far enough in
+# the future that a manual override effectively never expires on its own.
+MANUAL_MODE_DURATION_SECONDS = 10 * 365 * 24 * 60 * 60  # ~10 years
+
+
+def _manual_mode_end_time() -> int:
+    """Return a far-future end time to attach to a "manual" setpoint."""
+    return int(time.time()) + MANUAL_MODE_DURATION_SECONDS
+
 
 class muller_intuisAPI:
     """API client for Muller Intuitiv heating system."""
@@ -215,6 +226,7 @@ class muller_intuisAPI:
                         "id": room_id,
                         "therm_setpoint_mode": "manual",
                         "therm_setpoint_temperature": temperature,
+                        "therm_setpoint_end_time": _manual_mode_end_time(),
                     }
                 ],
             }
@@ -249,17 +261,11 @@ class muller_intuisAPI:
             "Authorization": f"Bearer {self._access_token}",
             "Content-Type": "application/json",
         }
-        data = {
-            "home": {
-                "id": home_id,
-                "rooms": [
-                    {
-                        "id": room_id,
-                        "therm_setpoint_mode": mode,
-                    }
-                ],
-            }
-        }
+        room_payload: dict[str, Any] = {"id": room_id, "therm_setpoint_mode": mode}
+        if mode == "manual":
+            room_payload["therm_setpoint_end_time"] = _manual_mode_end_time()
+
+        data = {"home": {"id": home_id, "rooms": [room_payload]}}
         async with self._session.post(
             SETSTATE_URL, headers=headers, data=json.dumps(data)
         ) as resp:
