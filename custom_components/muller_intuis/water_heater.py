@@ -194,6 +194,14 @@ class MullerIntuisWaterHeater(
 
     _attr_operation_list = [MODE_OFF, MODE_AUTO, MODE_FORCE_ON]
 
+    # Upstream contactor_mode values that map to each operation mode.
+    # "temporary_on" is what the API actually reports for a module we set
+    # to Force On (see async_set_operation_mode's mode_mapping) - the other
+    # FORCE_ON synonyms are kept in case the API uses a different string
+    # in other situations we haven't seen yet.
+    _FORCE_ON_MODES = ("manual", "on", "forced", "force", "override", "temporary_on")
+    _AUTO_MODES = ("home", "auto", "schedule")
+
     def __init__(
         self,
         config_coordinator: MullerIntuisConfigCoordinator,
@@ -279,6 +287,23 @@ class MullerIntuisWaterHeater(
         """Return the maximum temperature - disabled for this water heater."""
         return 0
 
+    def _map_contactor_mode(self, mode: str) -> str:
+        """Map an upstream contactor_mode string to our operation mode."""
+        m = mode.lower()
+        if m in self._FORCE_ON_MODES:
+            return self.MODE_FORCE_ON
+        if m in self._AUTO_MODES:
+            return self.MODE_AUTO
+        if m == "off":
+            return self.MODE_OFF
+        _LOGGER.warning(
+            "Unrecognized water heater contactor_mode %r for room %s; "
+            "treating as Off",
+            mode,
+            self.room.room_id if self.room else "home",
+        )
+        return self.MODE_OFF
+
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
         if self.coordinator.data and self.room:
@@ -291,18 +316,8 @@ class MullerIntuisWaterHeater(
                     updated_room.mode or "unknown",
                 )
 
-                # Map upstream mode to our simplified water heater modes
                 if updated_room.mode:
-                    m = updated_room.mode.lower()
-                    # force-on corresponds to manual/forced/on modes
-                    if m in ("manual", "on", "forced", "force", "override"):
-                        self._operation_mode = self.MODE_FORCE_ON
-                    # auto corresponds to home/auto/schedule modes
-                    elif m in ("home", "auto", "schedule"):
-                        self._operation_mode = self.MODE_AUTO
-                    # anything else treat as off
-                    else:
-                        self._operation_mode = self.MODE_OFF
+                    self._operation_mode = self._map_contactor_mode(updated_room.mode)
                 else:
                     self._operation_mode = self.MODE_OFF
             else:
@@ -318,13 +333,7 @@ class MullerIntuisWaterHeater(
                 # Find the first room with water heater data or use aggregated data
                 for room_data in self.coordinator.data.values():
                     if room_data.mode:
-                        m = room_data.mode.lower()
-                        if m in ("manual", "on", "forced", "force", "override"):
-                            self._operation_mode = self.MODE_FORCE_ON
-                        elif m in ("home", "auto", "schedule"):
-                            self._operation_mode = self.MODE_AUTO
-                        else:
-                            self._operation_mode = self.MODE_OFF
+                        self._operation_mode = self._map_contactor_mode(room_data.mode)
                         break
 
         super()._handle_coordinator_update()
