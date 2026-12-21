@@ -8,6 +8,8 @@ from typing import Any
 
 import aiohttp
 
+from .const import MEASURE_TYPES
+
 _LOGGER = logging.getLogger(__name__)
 
 AUTH_URL = "https://app.muller-intuitiv.net/oauth2/token"
@@ -366,14 +368,7 @@ class muller_intuisAPI:
             "real_time": True,
             "home": {"id": home_id, "rooms": []},
         }
-        types = [
-            "sum_energy_elec_hot_water",
-            "sum_energy_elec_heating",
-            "sum_energy_elec",
-            "sum_energy_elec$0",
-            "sum_energy_elec$1",
-            "sum_energy_elec$2",
-        ]
+        types = list(MEASURE_TYPES)
         # Iterate through roomlist and bridgelist in parallel
         for room_id, bridge_id in zip(roomlist, bridgelist, strict=True):
             data["home"]["rooms"].append(

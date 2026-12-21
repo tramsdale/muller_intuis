@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from .const import MEASURE_IDX_HEATING, MEASURE_IDX_HOT_WATER, MEASURE_IDX_TOTAL
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -170,6 +172,19 @@ class MullerIntuisEnergyMeasurement:
     energy_wh: float
     room_id: str | None = None
     device_id: str | None = None
+    # Per-type breakdown (Wh). energy_wh is the room total; these split it
+    # into heating and hot water so each statistic records only its own.
+    heating_wh: float | None = None
+    hot_water_wh: float | None = None
+
+    def energy_for(self, energy_type: str) -> float:
+        """Return this hour's energy for "heating" or "hot_water", in Wh."""
+        if energy_type == "hot_water":
+            return self.hot_water_wh or 0.0
+        if self.heating_wh is not None:
+            return self.heating_wh
+        # No separate heating figure: room total less any hot water
+        return max(0.0, self.energy_wh - (self.hot_water_wh or 0.0))
 
     @classmethod
     def from_api_data(cls, data: dict[str, Any]) -> MullerIntuisEnergyMeasurement:
@@ -215,13 +230,22 @@ class MullerIntuisEnergyData:
                 )
 
                 for idx, energy in enumerate(value):
-                    # For the time being, we are just going to sum all the
-                    # energy values for all rooms
-                    energy_sum = sum(0 if x is None else x for x in energy)
+                    # Each step holds one value per requested measure type,
+                    # in MEASURE_TYPES order. Those types overlap (the total
+                    # is heating + hot water, and the $0/$1/$2 tariff values
+                    # split the same total again), so they must be picked out
+                    # by position, never added together.
+                    hot_water = _value_at(energy, MEASURE_IDX_HOT_WATER)
+                    heating = _value_at(energy, MEASURE_IDX_HEATING)
+                    total = _value_at(energy, MEASURE_IDX_TOTAL)
+                    if total is None:
+                        total = (heating or 0.0) + (hot_water or 0.0)
                     measurement = MullerIntuisEnergyMeasurement(
                         timestamp=beg_time + idx * step_time,
-                        energy_wh=energy_sum,
+                        energy_wh=total,
                         room_id=room.get("id", "Unknown"),
+                        heating_wh=heating,
+                        hot_water_wh=hot_water,
                     )
                     measurements.append(measurement)
 
@@ -234,3 +258,11 @@ class MullerIntuisEnergyData:
             end_date=end_date,
             home_id=home_id,
         )
+
+
+def _value_at(values: Any, index: int) -> float | None:
+    """Return values[index] as a float, or None if missing or null."""
+    if not isinstance(values, (list, tuple)) or index >= len(values):
+        return None
+    value = values[index]
+    return None if value is None else float(value)

@@ -198,8 +198,14 @@ class TestMullerIntuisEnergyMeasurement:
 class TestMullerIntuisEnergyData:
     """Tests for MullerIntuisEnergyData."""
 
-    def test_from_api_response_sums_per_room_measurements(self) -> None:
-        """Each hourly entry's sub-values are summed into a cumulative total."""
+    def test_from_api_response_picks_each_type_by_position(self) -> None:
+        """Each step's values are read by measure type, never summed together.
+
+        Regression test: the six requested types overlap (total = heating +
+        hot water, and $0/$1/$2 split the same total by tariff), so adding
+        them up counted the same energy about three times.
+        """
+        # Order: hot_water, heating, total, $0, $1, $2
         response = {
             "body": {
                 "home": {
@@ -210,8 +216,11 @@ class TestMullerIntuisEnergyData:
                                 {
                                     "beg_time": 1000,
                                     "step_time": 3600,
-                                    # One sub-list of values per hourly entry
-                                    "value": [[10, 5], [20], [None, 3]],
+                                    "value": [
+                                        [0, 500, 500, 200, 300, 0],
+                                        [400, 100, 500, 500, 0, 0],
+                                        [None, None, None, None, None, None],
+                                    ],
                                 }
                             ],
                         }
@@ -227,12 +236,45 @@ class TestMullerIntuisEnergyData:
         assert energy_data.home_id == "home-1"
         assert energy_data.start_date == 1000
         assert energy_data.end_date == 2000
-        assert len(energy_data.measurements) == 3
-
-        energies = [m.energy_wh for m in energy_data.measurements]
-        # Each hourly entry's sub-values are summed independently (None -> 0)
-        assert energies == [15, 20, 3]
+        assert [m.timestamp for m in energy_data.measurements] == [1000, 4600, 8200]
+        assert [m.energy_wh for m in energy_data.measurements] == [500, 500, 0]
+        assert [m.energy_for("heating") for m in energy_data.measurements] == [
+            500,
+            100,
+            0,
+        ]
+        assert [m.energy_for("hot_water") for m in energy_data.measurements] == [
+            0,
+            400,
+            0,
+        ]
         assert all(m.room_id == "room-1" for m in energy_data.measurements)
+
+    def test_heating_falls_back_to_total_less_hot_water(self) -> None:
+        """Without a separate heating value, heating is total minus hot water."""
+        response = {
+            "body": {
+                "home": {
+                    "rooms": [
+                        {
+                            "id": "room-1",
+                            "measures": [
+                                {
+                                    "beg_time": 0,
+                                    "step_time": 3600,
+                                    "value": [[100, None, 600]],
+                                }
+                            ],
+                        }
+                    ]
+                }
+            }
+        }
+        (measurement,) = MullerIntuisEnergyData.from_api_response(
+            response, start_date=0, end_date=0, home_id="home-1"
+        ).measurements
+        assert measurement.energy_for("heating") == 500
+        assert measurement.energy_for("hot_water") == 100
 
     def test_from_api_response_handles_no_rooms(self) -> None:
         """A response with no rooms yields no measurements."""

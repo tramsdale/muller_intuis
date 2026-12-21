@@ -138,6 +138,74 @@ async def test_cumulative_sum_starts_at_zero_with_no_prior_history(
     assert [s["sum"] for s in statistics] == [100.0]
 
 
+async def test_refetched_hours_are_not_counted_twice(
+    handler: MullerIntuisEnergyStatisticsHandler,
+) -> None:
+    """Re-fetched hours start from the sum stored before them, not the latest.
+
+    Regression test: each hourly refresh re-fetches ~26 hours that are mostly
+    already stored. Continuing from the latest stored sum added all of those
+    hours again on every refresh, inflating the totals roughly 26-fold.
+    """
+    fake_instance = _fake_recorder_instance(
+        last_sum_rows=[{"sum": 9999.0}],
+        during_period_rows={
+            "muller_intuis:muller_intuis_energy_home-1_room-1": [
+                {"start": 3600.0, "sum": 1000.0},
+                {"start": 7200.0, "sum": 1100.0},
+                {"start": 10800.0, "sum": 9999.0},
+            ]
+        },
+    )
+    measurements = [
+        MullerIntuisEnergyMeasurement(
+            timestamp=7200, energy_wh=100.0, room_id="room-1"
+        ),
+        MullerIntuisEnergyMeasurement(
+            timestamp=10800, energy_wh=50.0, room_id="room-1"
+        ),
+    ]
+
+    with (
+        patch.object(sensor_module, "get_instance", return_value=fake_instance),
+        patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
+    ):
+        await handler._process_energy_with_comparison(
+            measurements, dt_util.utcnow(), dt_util.utcnow()
+        )
+
+    _, _, statistics = mock_upload.call_args[0]
+    # Continues from the 3600 row (1000), not the latest stored value (9999)
+    assert [s["sum"] for s in statistics] == [1100.0, 1150.0]
+
+
+async def test_heating_statistic_excludes_hot_water(
+    handler: MullerIntuisEnergyStatisticsHandler,
+) -> None:
+    """A heating statistic records only the heating share of the room total."""
+    fake_instance = _fake_recorder_instance(last_sum_rows=[], during_period_rows={})
+    measurements = [
+        MullerIntuisEnergyMeasurement(
+            timestamp=1000,
+            energy_wh=500.0,
+            room_id="room-1",
+            heating_wh=100.0,
+            hot_water_wh=400.0,
+        ),
+    ]
+
+    with (
+        patch.object(sensor_module, "get_instance", return_value=fake_instance),
+        patch.object(sensor_module, "async_add_external_statistics") as mock_upload,
+    ):
+        await handler._process_energy_with_comparison(
+            measurements, dt_util.utcnow(), dt_util.utcnow()
+        )
+
+    _, _, statistics = mock_upload.call_args[0]
+    assert [s["sum"] for s in statistics] == [100.0]
+
+
 async def test_bathroom_without_water_heater_module_is_classified_as_heating(
     hass: HomeAssistant,
 ) -> None:

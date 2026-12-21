@@ -408,16 +408,26 @@ class MullerIntuisEnergyStatisticsHandler:
 
         _LOGGER.debug("Downloaded %d existing sum stats", len(existing_stats["sum"]))
 
-        # Start from the last stored cumulative value - not bounded by the
-        # lookback window above, so this keeps the running sum continuous
-        # across gaps (e.g. an outage) instead of restarting at 0, which
-        # would otherwise show as a large negative step on the energy
-        # dashboard.
-        cumulative_sum = await self._get_last_cumulative_sum()
+        # Every refresh re-fetches the last ~26 hours, most of which are
+        # already stored. The running sum must therefore start from the value
+        # stored for the hour *before* the first re-fetched hour - not from
+        # the latest stored value, which already includes the hours being
+        # rewritten. Starting from the latest value added every overlapping
+        # hour again on each hourly refresh, inflating the totals roughly
+        # 26-fold.
+        cumulative_sum = self._sum_before(
+            existing_stats["sum"], measurements[0].timestamp
+        )
+        if cumulative_sum is None:
+            # Nothing stored in the lookback window (e.g. after an outage):
+            # continue from the last value ever stored, which then predates
+            # the re-fetched hours, rather than restarting at 0 - a restart
+            # shows as a large negative step on the energy dashboard.
+            cumulative_sum = await self._get_last_cumulative_sum()
         api_statistics = []
         if cumulative_sum:
             _LOGGER.debug(
-                "Starting cumulative sum from last stored value: %f Wh",
+                "Starting cumulative sum from stored value: %f Wh",
                 cumulative_sum,
             )
 
@@ -431,7 +441,7 @@ class MullerIntuisEnergyStatisticsHandler:
                 timestamp = dt_util.as_local(timestamp)
 
                 # API provides hourly consumption directly (not cumulative)
-                hourly_consumption = measurement.energy_wh
+                hourly_consumption = measurement.energy_for(self.energy_type)
 
                 # Sanity check: reject impossibly high hourly consumption
                 # (>50kWh per hour)
@@ -496,6 +506,29 @@ class MullerIntuisEnergyStatisticsHandler:
         # Upload the cumulative sum statistics to Home Assistant
         if api_statistics:
             await self._upload_sum_statistics(api_statistics)
+
+    @staticmethod
+    def _sum_before(rows: list, first_timestamp: int) -> float | None:
+        """Return the stored sum for the latest hour before first_timestamp.
+
+        Returns 0.0 when rows exist but all start at or after first_timestamp
+        (the series begins inside the window), and None when there are no
+        rows at all, so the caller can look further back.
+        """
+        if not rows:
+            return None
+        best_start = None
+        best_sum = 0.0
+        for row in rows:
+            start = row.get("start")
+            if isinstance(start, datetime):
+                start = start.timestamp()
+            if start is None or start >= first_timestamp:
+                continue
+            if best_start is None or start > best_start:
+                best_start = start
+                best_sum = row.get("sum") or 0.0
+        return best_sum
 
     def _compare_overlapping_statistics(
         self, existing_stats: dict, api_statistics: list
